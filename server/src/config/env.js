@@ -17,7 +17,7 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'webintentos_dev_jwt_secret_change_in_prod'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
-  geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   geminiTimeoutMs: Number(process.env.GEMINI_TIMEOUT_MS) || 18000,
   allowDeterministicFallback: process.env.ALLOW_DETERMINISTIC_FALLBACK === 'true',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',

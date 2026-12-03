@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import morgan from 'morgan';
 import { env } from './config/env.js';
-import { isDbConnected } from './config/db.js';
+import { getDatabaseInfo, isDbConnected } from './config/db.js';
 import { errorHandler, notFoundHandler } from './utils/errors.js';
 
 import authRoutes from './routes/authRoutes.js';
@@ -83,12 +83,22 @@ export function createApp() {
   app.use('/api/intent', aiLimiter);
 
   app.get('/api/health', (_req, res) => {
+    const dbInfo = getDatabaseInfo();
+    const isPersistentHealthy = dbInfo.connected && dbInfo.mode === 'atlas';
+    const databaseLabel = !dbInfo.connected
+      ? 'disconnected'
+      : dbInfo.mode === 'test_memory'
+      ? 'test_memory'
+      : 'connected';
+
     res.json({
       success: true,
       data: {
         service: 'WebIntentOS API',
-        status: isDbConnected() ? 'healthy' : 'degraded',
-        database: isDbConnected() ? 'connected' : 'disconnected',
+        status: isPersistentHealthy ? 'healthy' : 'degraded',
+        database: databaseLabel,
+        databaseMode: dbInfo.mode,
+        databaseName: dbInfo.name,
         geminiConfigured: Boolean(env.geminiApiKey),
         geminiModel: env.geminiModel,
         fallbackEnabled: env.allowDeterministicFallback,

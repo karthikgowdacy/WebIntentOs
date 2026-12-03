@@ -38,12 +38,15 @@ api.interceptors.response.use(
 );
 
 export function getErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
-  return (
-    error?.response?.data?.error?.message ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
+  const apiMessage =
+    error?.response?.data?.error?.message || error?.response?.data?.message;
+  if (apiMessage) return apiMessage;
+
+  if (!error?.response || (error.response.status >= 500 && !error.response.data?.error)) {
+    return 'Unable to reach WebIntentOS backend API. Verify the backend server is running on port 5000 and connected to MongoDB.';
+  }
+
+  return error?.message || fallback;
 }
 
 export function getErrorPayload(error) {

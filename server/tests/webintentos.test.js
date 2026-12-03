@@ -6,6 +6,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { io as ioClient } from '../../client/node_modules/socket.io-client/build/esm/index.js';
 import { createApp } from '../src/app.js';
 import { attachSocketServer } from '../src/config/socket.js';
+import { connectDB, redactMongoUri } from '../src/config/db.js';
 import { seedDatabase } from '../src/seed/seedData.js';
 import { Task } from '../src/models/Task.js';
 import { Project } from '../src/models/Project.js';
@@ -612,5 +613,27 @@ describe('WebIntentOS End-to-End Backend & AI Workflow Tests', () => {
       io.close();
       httpServer.close();
     }
+  });
+
+  it('23. Enforces MONGODB_URI in development/production runtime and redacts credentials safely', async () => {
+    await mongoose.disconnect();
+
+    await expect(
+      connectDB({ uriOverride: '', nodeEnvOverride: 'development', useInMemoryOverride: false })
+    ).rejects.toThrow(/MONGODB_URI is required/i);
+
+    await expect(
+      connectDB({ uriOverride: '', nodeEnvOverride: 'development', useInMemoryOverride: true })
+    ).rejects.toThrow(/USE_IN_MEMORY_DB is only permitted when NODE_ENV=test/i);
+
+    await expect(
+      connectDB({ uriOverride: 'invalid-uri', nodeEnvOverride: 'production', useInMemoryOverride: false })
+    ).rejects.toThrow(/Invalid MONGODB_URI format/i);
+
+    expect(
+      redactMongoUri('mongodb+srv://dbadmin:SuperSecretPass@cluster0.xyz.mongodb.net/webintentos')
+    ).toBe('mongodb+srv://***:***@cluster0.xyz.mongodb.net/webintentos');
+
+    await mongoose.connect(mongod.getUri());
   });
 });

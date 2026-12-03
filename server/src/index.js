@@ -17,10 +17,10 @@ async function bootstrap() {
 
   await connectDB();
 
-  // Seed automatically only when running ephemeral in-memory DB so first launch works immediately
-  if (env.useInMemoryDb) {
+  // Seed automatically ONLY in isolated automated test-memory mode (NODE_ENV=test + USE_IN_MEMORY_DB=true)
+  if (env.nodeEnv === 'test' && env.useInMemoryDb) {
     const summary = await seedDatabase({ reset: false });
-    console.log('[Seed] Initialized in-memory workspace:', summary);
+    console.log('[Seed] Initialized isolated test-memory workspace:', summary);
   }
 
   const app = createApp();

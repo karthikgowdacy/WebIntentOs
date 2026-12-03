@@ -8,6 +8,7 @@
     "dev:server": "npm run dev --prefix server",
     "dev:client": "npm run dev --prefix client",
     "seed": "npm run seed --prefix server",
+    "verify:atlas": "npm run verify:atlas --prefix server",
     "test": "npm test --prefix server",
     "test:e2e": "playwright test",
     "build": "npm run build --prefix client"
