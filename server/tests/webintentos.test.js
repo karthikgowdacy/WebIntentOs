@@ -636,4 +636,55 @@ describe('WebIntentOS End-to-End Backend & AI Workflow Tests', () => {
 
     await mongoose.connect(mongod.getUri());
   });
+
+  it('Google OAuth creates, links, and reuses verified Google accounts securely', async () => {
+    app.set('googleOAuthOverride', {
+      client: {
+        generateAuthUrl: ({ state }) => `https://accounts.google.test/authorize?state=${state}&redirect_uri=test`,
+        getToken: async () => ({
+          tokens: { id_token: 'mock-google-id-token' },
+        }),
+        verifyIdToken: async () => ({
+          getPayload: () => ({
+            sub: 'google-12345',
+            email: 'google.member@webintentos.dev',
+            email_verified: true,
+            name: 'Google Member',
+          }),
+        }),
+      },
+    });
+
+    const start = await request(app).get('/api/auth/google');
+    expect(start.status).toBe(302);
+    expect(start.headers.location).toContain('accounts.google.test/authorize');
+
+    const setCookie = start.headers['set-cookie']?.[0] || '';
+    const stateMatch = setCookie.match(/webintentos_oauth_state=([^;]+)/);
+    expect(stateMatch).toBeTruthy();
+    const state = decodeURIComponent(stateMatch[1]);
+
+    const callback = await request(app)
+      .get(`/api/auth/google/callback?code=mock-auth-code&state=${state}`)
+      .set('Cookie', `webintentos_oauth_state=${encodeURIComponent(state)}`);
+    expect(callback.status).toBe(302);
+    expect(callback.headers.location).toContain('/auth/google/callback?code=');
+
+    const completionCode = new URL(callback.headers.location).searchParams.get('code');
+    const complete = await request(app)
+      .post('/api/auth/google/complete')
+      .send({ code: completionCode });
+    expect(complete.status).toBe(200);
+    expect(complete.body.data.token).toBeTruthy();
+    expect(complete.body.data.user.role).toBe('Member');
+
+    const googleUser = await User.findOne({ googleId: 'google-12345' });
+    expect(googleUser).toBeTruthy();
+    expect(googleUser.authProviders).toContain('google');
+
+    const replay = await request(app)
+      .post('/api/auth/google/complete')
+      .send({ code: completionCode });
+    expect(replay.status).toBe(400);
+  });
 });

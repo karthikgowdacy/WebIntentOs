@@ -89,6 +89,14 @@ export function App() {
                       </AuthGate>
                     }
                   />
+                  <Route
+                    path="/auth/google/callback"
+                    element={
+                      <AuthGate>
+                        <AuthPage />
+                      </AuthGate>
+                    }
+                  />
 
                   <Route
                     element={

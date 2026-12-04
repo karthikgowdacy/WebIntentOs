@@ -5,7 +5,10 @@ import { AppError, asyncHandler } from '../utils/errors.js';
 
 export const requireAuth = asyncHandler(async (req, _res, next) => {
   const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const cookieMatch = (req.headers.cookie || '').match(/(?:^|;\s*)webintentos_session=([^;]*)/);
+  const cookieToken = cookieMatch ? decodeURIComponent(cookieMatch[1]) : null;
+  const token = bearerToken || cookieToken;
 
   if (!token) {
     throw new AppError('Authentication required. Please sign in.', 401, 'UNAUTHORIZED');

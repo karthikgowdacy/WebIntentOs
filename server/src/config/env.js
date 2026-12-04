@@ -20,5 +20,9 @@ export const env = {
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   geminiTimeoutMs: Number(process.env.GEMINI_TIMEOUT_MS) || 18000,
   allowDeterministicFallback: process.env.ALLOW_DETERMINISTIC_FALLBACK === 'true',
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+  googleRedirectUri:
+    process.env.GOOGLE_REDIRECT_URI || 'http://localhost:5000/api/auth/google/callback',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
 };

@@ -72,6 +72,13 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('webintentos:unauthorized', handleUnauthorized);
   }, [refreshMe, clearSession]);
 
+  const completeGoogleLogin = async (code) => {
+    const res = await api.post('/auth/google/complete', { code });
+    const { token: nextToken, user: nextUser } = res.data.data;
+    persistSession(nextToken, nextUser, true);
+    return nextUser;
+  };
+
   const login = async (email, password, { remember = true } = {}) => {
     const res = await api.post('/auth/login', { email, password });
     const { token: nextToken, user: nextUser } = res.data.data;
@@ -99,6 +106,7 @@ export function AuthProvider({ children }) {
         isAuthenticated: Boolean(user && token),
         login,
         register,
+        completeGoogleLogin,
         logout,
         refreshMe,
       }}

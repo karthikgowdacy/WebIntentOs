@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -18,7 +18,7 @@ import { Modal } from '../components/ui/Modal.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
 export function AuthPage() {
-  const { login, register } = useAuth();
+  const { login, register, completeGoogleLogin } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -40,6 +40,7 @@ export function AuthPage() {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSent, setForgotSent] = useState(false);
   const [googleOpen, setGoogleOpen] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const passwordChecks = [
     { label: 'At least 8 characters', ok: password.length >= 8 },
@@ -77,6 +78,60 @@ export function AuthPage() {
     e.preventDefault();
     setForgotSent(true);
   };
+
+  const handleGoogleLogin = () => {
+    setGoogleLoading(true);
+    window.location.assign('/api/auth/google');
+  };
+
+  useEffect(() => {
+    const googleCode = searchParams.get('code');
+    const googleError = searchParams.get('google_error');
+
+    if (googleError) {
+      setError(
+        googleError === 'cancelled'
+          ? 'Google sign-in was cancelled.'
+          : 'Google authentication failed. Please try again.'
+      );
+      setGoogleLoading(false);
+      navigate('/auth', { replace: true });
+      return;
+    }
+
+    if (googleCode) {
+      setGoogleLoading(true);
+      completeGoogleLogin(googleCode)
+        .then((user) => {
+          toast(`Signed in with Google as ${user.name} (${user.role})`, { type: 'success' });
+          navigate('/dashboard', { replace: true });
+        })
+        .catch((err) => {
+          setError(getErrorMessage(err));
+          navigate('/auth', { replace: true });
+        })
+        .finally(() => setGoogleLoading(false));
+    }
+  }, [searchParams, completeGoogleLogin, navigate, toast]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Enter' && document.activeElement.tagName === 'INPUT') {
+        e.preventDefault();
+        if (mode === 'login') {
+          handleSubmit(e);
+        } else {
+          setForgotSent(false);
+          handleForgotSubmit(e);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [handleSubmit, handleForgotSubmit, mode]);
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[var(--bg-primary)] text-[var(--text-primary)]">
@@ -188,28 +243,57 @@ export function AuthPage() {
           {/* Continue with Google SSO */}
           <button
             type="button"
-            onClick={() => setGoogleOpen(true)}
-            className="w-full h-10 rounded-lg surface-card hover:border-strong border border-subtle text-xs font-medium text-primary flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
+            disabled={googleLoading}
+            onClick={handleGoogleLogin}
+            className="w-full h-10 rounded-lg surface-card hover:border-strong border border-subtle text-xs font-medium text-primary flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="#4285F4"
-                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-              />
-            </svg>
-            <span>Continue with Google Workspace</span>
+            {googleLoading ? (
+              <>
+                <svg
+                  className="animate-spin -ml-1 mr-3 h-5 w-5 text-primary"
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    strokeWidth="4"
+                    stroke="currentColor"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4.293 12.293a1 1 0 011.414 0L12 18.586l6.293-6.293a1 1 0 111.414 1.414l-7 7a1 1 0 01-1.414 0l-7-7a1 1 0 010-1.414z"
+                  />
+                </svg>
+                <span>Signing in...</span>
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                  />
+                </svg>
+                <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google Workspace'}</span>
+              </>
+            )}
           </button>
 
           <div className="relative flex items-center py-0.5">

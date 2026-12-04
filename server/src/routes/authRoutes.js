@@ -8,6 +8,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { recordAuditLog } from '../utils/auditLogger.js';
+import crypto from 'crypto';
+import { OAuth2Client } from 'google-auth-library';
 
 const router = express.Router();
 
@@ -28,6 +30,16 @@ const loginSchema = z.object({
   email: z.string().trim().email('Valid email address is required').toLowerCase(),
   password: z.string().min(1, 'Password is required'),
 });
+
+const googleCompletionCodes = new Map();
+
+function consumeGoogleCompletionCode(code) {
+  const entry = googleCompletionCodes.get(code);
+  if (!entry) return null;
+  googleCompletionCodes.delete(code);
+  if (entry.expiresAt < Date.now()) return null;
+  return entry;
+}
 
 function signToken(user) {
   return jwt.sign(
@@ -96,7 +108,9 @@ router.post(
       throw new AppError('Account is inactive. Contact an administrator.', 403, 'ACCOUNT_INACTIVE');
     }
 
-    const isMatch = await bcrypt.compare(password, user.passwordHash);
+    const isMatch = user.passwordHash
+      ? await bcrypt.compare(password, user.passwordHash)
+      : false;
     if (!isMatch) {
       throw new AppError('Invalid email or password.', 401, 'INVALID_CREDENTIALS');
     }
@@ -133,5 +147,186 @@ router.get(
     });
   })
 );
+
+function setOAuthStateCookie(res, state) {
+  const secure = env.nodeEnv === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `webintentos_oauth_state=${encodeURIComponent(state)}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600${secure}`
+  );
+}
+
+function clearOAuthStateCookie(res) {
+  const secure = env.nodeEnv === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `webintentos_oauth_state=; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=0${secure}`
+  );
+}
+
+router.get('/google', asyncHandler(async (req, res) => {
+  if ((!env.googleClientId || !env.googleClientSecret) && !req.app.get('googleOAuthOverride')) {
+    throw new AppError('Google OAuth is not configured on the server.', 503, 'GOOGLE_OAUTH_NOT_CONFIGURED');
+  }
+
+  const state = crypto.randomBytes(32).toString('hex');
+  setOAuthStateCookie(res, state);
+  const client = req.app.get('googleOAuthOverride')?.client || new OAuth2Client(
+    env.googleClientId,
+    env.googleClientSecret,
+    env.googleRedirectUri
+  );
+  const authorizationUrl = client.generateAuthUrl
+    ? client.generateAuthUrl({
+        access_type: 'offline',
+        prompt: 'select_account',
+        scope: ['openid', 'email', 'profile'],
+        state,
+        redirect_uri: env.googleRedirectUri,
+      })
+    : null;
+
+  if (!authorizationUrl) {
+    throw new AppError('Google OAuth client could not generate an authorization URL.', 500, 'GOOGLE_OAUTH_ERROR');
+  }
+  res.redirect(302, authorizationUrl);
+}));
+
+router.get('/google/callback', asyncHandler(async (req, res) => {
+  clearOAuthStateCookie(res);
+  const clientUrl = env.clientUrl.split(',')[0].trim().replace(/\/+$/, '');
+
+  if (req.query.error) {
+    const reason = req.query.error === 'access_denied' ? 'cancelled' : 'google_error';
+    return res.redirect(302, `${clientUrl}/auth?google_error=${reason}`);
+  }
+
+  const returnedState = typeof req.query.state === 'string' ? req.query.state : '';
+  const savedState = readCookie(req, 'webintentos_oauth_state');
+  if (!returnedState || !savedState || returnedState.length !== savedState.length ||
+      !crypto.timingSafeEqual(Buffer.from(returnedState), Buffer.from(savedState))) {
+    throw new AppError('Invalid or expired OAuth state.', 400, 'INVALID_OAUTH_STATE');
+  }
+
+  if (typeof req.query.code !== 'string' || !req.query.code) {
+    throw new AppError('Google did not return an authorization code.', 400, 'INVALID_OAUTH_RESPONSE');
+  }
+
+  const client = req.app.get('googleOAuthOverride')?.client || new OAuth2Client(
+    env.googleClientId,
+    env.googleClientSecret,
+    env.googleRedirectUri
+  );
+  const tokenResponse = await client.getToken(req.query.code);
+  const idToken = tokenResponse.tokens?.id_token;
+  if (!idToken) {
+    throw new AppError('Google did not return a valid ID token.', 401, 'GOOGLE_ID_TOKEN_MISSING');
+  }
+
+  const ticket = await client.verifyIdToken({
+    idToken,
+    audience: env.googleClientId,
+  });
+  const payload = ticket.getPayload();
+  if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+    throw new AppError('Google identity could not be verified securely.', 401, 'GOOGLE_IDENTITY_INVALID');
+  }
+
+  const googleId = payload.sub;
+  const email = String(payload.email).trim().toLowerCase();
+  const name = typeof payload.name === 'string' && payload.name.trim()
+    ? payload.name.trim()
+    : typeof payload.given_name === 'string' && payload.given_name.trim()
+      ? payload.given_name.trim()
+      : email.split('@')[0];
+
+  let user = await User.findOne({ googleId });
+  let newlyRegistered = false;
+
+  if (!user) {
+    user = await User.findOne({ email });
+    if (user) {
+      if (user.status !== 'active') {
+        throw new AppError('This account is inactive. Contact an administrator.', 403, 'ACCOUNT_INACTIVE');
+      }
+      if (user.googleId && user.googleId !== googleId) {
+        throw new AppError('This email is linked to a different Google account.', 409, 'GOOGLE_ACCOUNT_CONFLICT');
+      }
+      user.googleId = googleId;
+      user.googleEmail = email;
+      user.authProviders = Array.from(new Set([...(user.authProviders || []), 'google']));
+      await user.save();
+    } else {
+      user = await User.create({
+        name,
+        email,
+        role: 'Member',
+        googleId,
+        googleEmail: email,
+        authProviders: ['google'],
+        jobTitle: 'Product Engineer',
+        department: 'Engineering',
+        status: 'active',
+      });
+      newlyRegistered = true;
+    }
+  }
+
+  if (user.status !== 'active') {
+    throw new AppError('This account is inactive. Contact an administrator.', 403, 'ACCOUNT_INACTIVE');
+  }
+
+  const token = signToken(user);
+  const completionCode = crypto.randomBytes(32).toString('hex');
+  googleCompletionCodes.set(completionCode, {
+    token,
+    userId: user._id.toString(),
+    expiresAt: Date.now() + 60 * 1000,
+  });
+
+  await recordAuditLog({
+    userId: user._id,
+    action: newlyRegistered ? 'auth.google.register' : 'auth.google.login',
+    result: { email: user.email, googleId, role: user.role },
+    resultSummary: `${newlyRegistered ? 'Registered' : 'Signed in'} ${user.name} (${user.role}) with Google`,
+    status: 'success',
+  });
+
+  return res.redirect(302, `${clientUrl}/auth/google/callback?code=${encodeURIComponent(completionCode)}`);
+}));
+
+router.post('/google/logout', asyncHandler(async (_req, res) => {
+  res.setHeader('Set-Cookie', 'webintentos_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+  res.json({ success: true, data: { loggedOut: true } });
+}));
+
+router.post(
+  '/google/complete',
+  validateBody(z.object({ code: z.string().min(32).max(128) })),
+  asyncHandler(async (req, res) => {
+    const entry = consumeGoogleCompletionCode(req.body.code);
+    if (!entry) {
+      throw new AppError('Google authentication session is invalid or expired.', 400, 'GOOGLE_COMPLETION_INVALID');
+    }
+
+    const user = await User.findById(entry.userId);
+    if (!user || user.status !== 'active') {
+      throw new AppError('User account is unavailable.', 401, 'ACCOUNT_INACTIVE');
+    }
+
+    res.json({
+      success: true,
+      data: {
+        token: entry.token,
+        user: user.toJSON(),
+      },
+    });
+  })
+);
+
+function readCookie(req, name) {
+  const match = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
 
 export default router;

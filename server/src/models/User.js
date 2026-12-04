@@ -22,8 +22,26 @@ const userSchema = new mongoose.Schema(
     },
     passwordHash: {
       type: String,
-      required: true,
+      required: false,
       select: false,
+    },
+    googleId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      index: true,
+      default: undefined,
+    },
+    googleEmail: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      default: undefined,
+    },
+    authProviders: {
+      type: [String],
+      enum: ['password', 'google'],
+      default: ['password'],
     },
     role: {
       type: String,
