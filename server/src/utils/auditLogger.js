@@ -10,6 +10,8 @@ export async function recordAuditLog({
   resultSummary = '',
   status = 'success',
   metadata = {},
+  isDemo = false,
+  workspaceId = null,
 }) {
   try {
     return await AuditLog.create({
@@ -22,6 +24,8 @@ export async function recordAuditLog({
       resultSummary,
       status,
       metadata,
+      isDemo,
+      workspaceId,
       timestamp: new Date(),
     });
   } catch (err) {

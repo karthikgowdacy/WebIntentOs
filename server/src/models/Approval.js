@@ -75,6 +75,16 @@ const approvalSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: null,
     },
+    isDemo: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    workspaceId: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,

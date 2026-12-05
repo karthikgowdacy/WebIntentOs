@@ -59,6 +59,16 @@ const projectSchema = new mongoose.Schema(
       max: 100,
       default: 0,
     },
+    isDemo: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    workspaceId: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,

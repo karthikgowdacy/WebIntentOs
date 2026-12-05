@@ -165,6 +165,8 @@ router.post(
 
     const task = await Task.create({
       ...req.body,
+      isDemo: Boolean(req.user.isDemo),
+      workspaceId: req.user.isDemo ? req.user.workspaceId : null,
       createdBy: req.user._id,
     });
 

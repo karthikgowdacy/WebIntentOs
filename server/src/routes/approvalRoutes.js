@@ -6,6 +6,7 @@ import { validateBody } from '../middleware/validate.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { approveAndExecute, rejectApproval } from '../services/workflowEngine.js';
 import { isAdmin } from '../services/rbacService.js';
+import { workspaceRecordFilter } from '../services/workspaceIsolation.js';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -14,7 +15,7 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const { status, page = 1, limit = 30 } = req.query;
-    const filter = {};
+    const filter = { ...workspaceRecordFilter(req.user) };
     if (!isAdmin(req.user)) {
       filter.requestedBy = req.user._id;
     }

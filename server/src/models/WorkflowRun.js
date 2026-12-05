@@ -115,6 +115,16 @@ const workflowRunSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isDemo: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    workspaceId: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,

@@ -136,6 +136,8 @@ router.post(
 
     const project = await Project.create({
       ...req.body,
+      isDemo: Boolean(req.user.isDemo),
+      workspaceId: req.user.isDemo ? req.user.workspaceId : null,
       ownerId,
       members: Array.from(memberSet),
     });

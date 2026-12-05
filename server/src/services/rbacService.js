@@ -14,6 +14,8 @@ export function isMember(user) {
 
 export function isProjectMember(user, project) {
   if (!user || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   const uid = user._id.toString();
   const ownerId = project.ownerId?._id ? project.ownerId._id.toString() : project.ownerId?.toString();
   if (ownerId === uid) return true;
@@ -21,11 +23,17 @@ export function isProjectMember(user, project) {
 }
 
 export function canAccessProject(user, project) {
+  if (!user || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
   return isProjectMember(user, project);
 }
 
 export function canManageProject(user, project) {
+  if (!user || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
   if (isManager(user)) return isProjectMember(user, project);
   return false;
@@ -36,6 +44,9 @@ export function canCreateProject(user) {
 }
 
 export function canDeleteProject(user, project) {
+  if (!user || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
   // Managers cannot delete projects unless strictly Admin; prompt Section 9:
   // ADMIN: Create and delete projects. Command 7: "Validate role and ownership"
@@ -44,50 +55,81 @@ export function canDeleteProject(user, project) {
 }
 
 export function canCreateTask(user, project) {
+  if (!user || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
   if (isManager(user)) return isProjectMember(user, project);
   return false;
 }
 
 export function canAssignTask(user, project) {
+  if (!user || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
   if (isManager(user)) return isProjectMember(user, project);
   return false;
 }
 
 export function canDeleteTask(user, project) {
+  if (!user || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
   if (isManager(user)) return isProjectMember(user, project);
   return false;
 }
 
 export function canViewTask(user, task, project) {
+  if (!user || !task || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
   const uid = user._id.toString();
   const assignedId = task.assignedTo?._id ? task.assignedTo._id.toString() : task.assignedTo?.toString();
   if (assignedId === uid) return true;
-  if (isManager(user) && project && isProjectMember(user, project)) return true;
-  if (isMember(user) && project && isProjectMember(user, project)) return true;
+  if ((isManager(user) || isMember(user)) && isProjectMember(user, project)) return true;
   return false;
 }
 
 export function canUpdateTaskStatus(user, task, project) {
+  if (!user || !task || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
-  if (isManager(user) && project && isProjectMember(user, project)) return true;
+  if (isManager(user) && isProjectMember(user, project)) return true;
   const uid = user._id.toString();
   const assignedId = task.assignedTo?._id ? task.assignedTo._id.toString() : task.assignedTo?.toString();
   return assignedId === uid;
 }
 
 export function canUpdateTaskDetails(user, task, project) {
+  if (!user || !task || !project) return false;
+  if (Boolean(user.isDemo) !== Boolean(project.isDemo)) return false;
+  if (user.isDemo && user.workspaceId !== project.workspaceId) return false;
   if (isAdmin(user)) return true;
-  if (isManager(user) && project && isProjectMember(user, project)) return true;
+  if (isManager(user) && isProjectMember(user, project)) return true;
   return false;
 }
 
 export async function getAccessibleProjectIds(user) {
-  if (isAdmin(user)) return null; // null means unrestricted
+  if (user?.isDemo) {
+    const projects = await Project.find({ isDemo: true, workspaceId: user.workspaceId }).select('_id');
+    if (isAdmin(user)) return projects.map((p) => p._id);
+    return (await Project.find({
+      isDemo: true,
+      workspaceId: user.workspaceId,
+      $or: [{ ownerId: user._id }, { members: user._id }],
+    }).select('_id')).map((p) => p._id);
+  }
+
+  if (isAdmin(user)) {
+    const projects = await Project.find({ isDemo: { $ne: true } }).select('_id');
+    return projects.map((p) => p._id);
+  }
   const projects = await Project.find({
+    isDemo: { $ne: true },
     $or: [{ ownerId: user._id }, { members: user._id }],
   }).select('_id');
   return projects.map((p) => p._id);

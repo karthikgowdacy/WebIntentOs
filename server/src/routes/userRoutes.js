@@ -6,6 +6,7 @@ import { validateBody } from '../middleware/validate.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { recordAuditLog } from '../utils/auditLogger.js';
 import { escapeRegex } from '../utils/regex.js';
+import { workspaceUserFilter } from '../services/workspaceIsolation.js';
 
 const router = express.Router();
 
@@ -15,7 +16,7 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const { search, role, status } = req.query;
-    const filter = {};
+    const filter = { ...workspaceUserFilter(req.user) };
     if (role && USER_ROLES.includes(role)) filter.role = role;
     if (status && USER_STATUSES.includes(status)) filter.status = status;
     if (search) {
@@ -44,6 +45,18 @@ router.patch(
     const target = await User.findById(req.params.id);
     if (!target) {
       throw new AppError('User not found.', 404, 'USER_NOT_FOUND');
+    }
+
+    if (req.params.id === req.user._id.toString()) {
+      throw new AppError('You cannot change your own role through this endpoint.', 403, 'SELF_ROLE_CHANGE_FORBIDDEN');
+    }
+
+    if (req.body.role === 'Admin') {
+      throw new AppError('Admin role assignment requires authorized initial setup or a separate privileged process.', 403, 'ADMIN_ASSIGNMENT_FORBIDDEN');
+    }
+
+    if (Boolean(target.isDemo) !== Boolean(req.user.isDemo) || (req.user.isDemo && target.workspaceId !== req.user.workspaceId)) {
+      throw new AppError('User is outside your workspace.', 403, 'WORKSPACE_FORBIDDEN');
     }
 
     const previousRole = target.role;

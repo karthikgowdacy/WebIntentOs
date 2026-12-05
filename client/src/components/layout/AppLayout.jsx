@@ -46,6 +46,7 @@ const NAV_GROUPS = [
       { to: '/command', label: 'AI Command Center', icon: Terminal, desc: 'Plan, validate, and execute intent-driven workflows' },
       { to: '/workflows', label: 'Workflows', icon: GitBranch, desc: 'Inspect multi-stage execution traces and tool outputs' },
       { to: '/approvals', label: 'Approvals', icon: ShieldCheck, desc: 'Human-in-the-loop governance for sensitive operations', badgeKey: 'approvals' },
+      { to: '/role-requests', label: 'Role Requests', icon: ShieldCheck, desc: 'Request or review Manager role upgrades', badgeKey: 'roleRequests' },
     ],
   },
   {
@@ -86,6 +87,8 @@ export function AppLayout() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [orgOpen, setOrgOpen] = useState(false);
   const [headerQuery, setHeaderQuery] = useState('');
+  const [roleRequestCount, setRoleRequestCount] = useState(0);
+  const [roleNotifications, setRoleNotifications] = useState([]);
 
   const notifRef = useRef(null);
   const profileRef = useRef(null);
@@ -123,13 +126,30 @@ export function AppLayout() {
     }
   };
 
+  const fetchRoleNotifications = async () => {
+    try {
+      const [countRes, notificationsRes] = await Promise.all([
+        user?.role === 'Admin' ? api.get('/role-requests/pending-count') : Promise.resolve(null),
+        api.get('/notifications'),
+      ]);
+      if (countRes) setRoleRequestCount(countRes.data?.data?.pending || 0);
+      setRoleNotifications((notificationsRes.data?.data || []).filter((item) => !item.read));
+    } catch {
+      // silent
+    }
+  };
+
   useEffect(() => {
     fetchPendingApprovals();
+    fetchRoleNotifications();
   }, []);
 
   useEffect(() => {
     if (!socket) return undefined;
-    const handler = () => fetchPendingApprovals();
+    const handler = () => {
+      fetchPendingApprovals();
+      fetchRoleNotifications();
+    };
     socket.on('approval:created', handler);
     socket.on('approval:updated', handler);
     return () => {

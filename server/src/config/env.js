@@ -25,4 +25,10 @@ export const env = {
   googleRedirectUri:
     process.env.GOOGLE_REDIRECT_URI || 'http://localhost:5000/api/auth/google/callback',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  demoAccessEnabled:
+    process.env.DEMO_ACCESS_ENABLED
+      ? process.env.DEMO_ACCESS_ENABLED === 'true'
+      : process.env.NODE_ENV !== 'production',
+  demoResetEnabled: process.env.DEMO_RESET_ENABLED === 'true',
+  demoWorkspaceId: process.env.DEMO_WORKSPACE_ID || 'webintentos-hackathon-demo',
 };

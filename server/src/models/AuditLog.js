@@ -46,6 +46,16 @@ const auditLogSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: {},
     },
+    isDemo: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    workspaceId: {
+      type: String,
+      default: null,
+      index: true,
+    },
     timestamp: {
       type: Date,
       default: Date.now,

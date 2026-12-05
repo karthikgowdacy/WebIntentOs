@@ -8,6 +8,7 @@ import { User } from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/errors.js';
 import { getAccessibleProjectIds, isAdmin, isMember } from '../services/rbacService.js';
+import { workspaceRecordFilter, workspaceUserFilter } from '../services/workspaceIsolation.js';
 
 const router = express.Router();
 
@@ -19,19 +20,17 @@ router.get(
     const now = new Date();
     const accessibleProjectIds = await getAccessibleProjectIds(req.user);
 
-    const projectFilter = accessibleProjectIds ? { _id: { $in: accessibleProjectIds } } : {};
-    const taskFilter = accessibleProjectIds
+    const workspaceFilter = workspaceRecordFilter(req.user);
+    const workspaceUsers = workspaceUserFilter(req.user);
+    const projectFilter = { ...workspaceFilter, ...(accessibleProjectIds ? { _id: { $in: accessibleProjectIds } } : {}) };
+    const taskFilter = { ...workspaceFilter, ...(accessibleProjectIds
       ? isMember(req.user)
         ? { $or: [{ assignedTo: req.user._id }, { projectId: { $in: accessibleProjectIds } }] }
         : { projectId: { $in: accessibleProjectIds } }
-      : {};
-
-    const approvalFilter = isAdmin(req.user)
-      ? { status: 'pending' }
-      : { status: 'pending', requestedBy: req.user._id };
-
-    const auditFilter = isAdmin(req.user) ? {} : { userId: req.user._id };
-    const workflowFilter = isAdmin(req.user) ? {} : { userId: req.user._id };
+      : {}) };
+    const approvalFilter = { ...workspaceFilter, ...(isAdmin(req.user) ? { status: 'pending' } : { status: 'pending', requestedBy: req.user._id }) };
+    const auditFilter = { ...workspaceFilter, ...(isAdmin(req.user) ? {} : { userId: req.user._id }) };
+    const workflowFilter = { ...workspaceFilter, ...(isAdmin(req.user) ? {} : { userId: req.user._id }) };
 
     const sevenDaysAgo = new Date(now);
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
@@ -58,7 +57,7 @@ router.get(
         .limit(5),
       AuditLog.find(auditFilter).populate('userId', 'name role').sort({ timestamp: -1 }).limit(8),
       WorkflowRun.find(workflowFilter).populate('userId', 'name role').sort({ createdAt: -1 }).limit(6),
-      User.find({ status: 'active' }).select('name email role department'),
+      User.find(workspaceUsers).select('name email role department'),
       AuditLog.find({ ...auditFilter, timestamp: { $gte: sevenDaysAgo } }).select('timestamp status'),
       WorkflowRun.find({ ...workflowFilter, createdAt: { $gte: sevenDaysAgo } }).select('createdAt status'),
     ]);

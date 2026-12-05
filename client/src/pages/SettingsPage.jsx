@@ -7,7 +7,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import { RoleBadge, StatusBadge } from '../components/ui/Badges.jsx';
 
 export function SettingsPage() {
-  const { user } = useAuth();
+  const { user, resetDemo } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { toast } = useToast();
 
@@ -32,6 +32,17 @@ export function SettingsPage() {
     try {
       await api.patch(`/users/${userId}/role`, { role });
       toast('User role updated.', { type: 'success' });
+      fetchSettingsData();
+    } catch (err) {
+      toast(getErrorMessage(err), { type: 'error' });
+    }
+  };
+
+  const handleResetDemo = async () => {
+    if (!window.confirm('Reset only the dedicated evaluator demo workspace?')) return;
+    try {
+      await resetDemo();
+      toast('Evaluator demo workspace reset successfully.', { type: 'success' });
       fetchSettingsData();
     } catch (err) {
       toast(getErrorMessage(err), { type: 'error' });
@@ -148,7 +159,6 @@ export function SettingsPage() {
                         onChange={(e) => handleRoleChange(u._id, e.target.value)}
                         className="px-2 py-1 rounded surface-elevated border border-subtle text-primary text-xs disabled:opacity-60"
                       >
-                        <option value="Admin">Admin</option>
                         <option value="Manager">Manager</option>
                         <option value="Member">Member</option>
                       </select>
@@ -158,6 +168,25 @@ export function SettingsPage() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Demo Reset Control - Admins Only */}
+      {user?.isDemo && user?.role === 'Admin' && (
+        <div className="surface-card rounded-lg p-5 flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-semibold text-primary">Evaluator Demo Reset</div>
+            <p className="text-[11px] text-secondary mt-1">
+              Recreate demo accounts, projects, tasks, approvals, and audit logs. Production data is excluded.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleResetDemo}
+            className="shrink-0 px-3 py-2 rounded-md border border-rose-500/30 bg-rose-500/10 text-xs font-medium text-rose-300"
+          >
+            Reset Demo
+          </button>
         </div>
       )}
     </div>

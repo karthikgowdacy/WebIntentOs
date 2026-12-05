@@ -5,6 +5,7 @@ import { User } from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/errors.js';
 import { getAccessibleProjectIds, isMember } from '../services/rbacService.js';
+import { workspaceRecordFilter, workspaceUserFilter } from '../services/workspaceIsolation.js';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -25,7 +26,7 @@ router.get(
     const startDate = buildDateRangeFilter(req.query.days);
     const accessibleIds = await getAccessibleProjectIds(req.user);
 
-    const taskFilter = {};
+    const taskFilter = { ...workspaceRecordFilter(req.user) };
     if (accessibleIds !== null) {
       if (isMember(req.user)) {
         taskFilter.assignedTo = req.user._id;
@@ -116,7 +117,7 @@ router.get(
     const now = new Date();
     const accessibleIds = await getAccessibleProjectIds(req.user);
 
-    const taskFilter = {};
+    const taskFilter = { ...workspaceRecordFilter(req.user) };
     if (accessibleIds !== null) {
       if (isMember(req.user)) {
         taskFilter.assignedTo = req.user._id;
@@ -125,9 +126,10 @@ router.get(
       }
     }
 
+    const workspaceUsers = workspaceUserFilter(req.user);
     const userFilter = isMember(req.user)
-      ? { _id: req.user._id, status: 'active' }
-      : { status: 'active' };
+      ? { ...workspaceUsers, _id: req.user._id }
+      : workspaceUsers;
 
     const [users, tasks] = await Promise.all([
       User.find(userFilter).select('name email role department jobTitle'),
@@ -169,7 +171,9 @@ router.get(
   asyncHandler(async (req, res) => {
     const now = new Date();
     const accessibleIds = await getAccessibleProjectIds(req.user);
-    const projectFilter = accessibleIds !== null ? { _id: { $in: accessibleIds } } : {};
+    const projectFilter = accessibleIds !== null
+      ? { ...workspaceRecordFilter(req.user), _id: { $in: accessibleIds } }
+      : { ...workspaceRecordFilter(req.user) };
 
     const [projects, tasks] = await Promise.all([
       Project.find(projectFilter).populate('ownerId', 'name role').sort({ deadline: 1 }),

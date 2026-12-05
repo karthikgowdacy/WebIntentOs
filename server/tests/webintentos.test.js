@@ -12,6 +12,9 @@ import { Task } from '../src/models/Task.js';
 import { Project } from '../src/models/Project.js';
 import { User } from '../src/models/User.js';
 import { AuditLog } from '../src/models/AuditLog.js';
+import { RoleRequest } from '../src/models/RoleRequest.js';
+import { Notification } from '../src/models/Notification.js';
+import { resetDemoWorkspace } from '../src/services/demoSeedService.js';
 
 let mongod;
 let app;
@@ -686,5 +689,109 @@ describe('WebIntentOS End-to-End Backend & AI Workflow Tests', () => {
       .post('/api/auth/google/complete')
       .send({ code: completionCode });
     expect(replay.status).toBe(400);
+  });
+
+  it('Supports role requests and prevents unauthorized role changes', async () => {
+    const adminLogin = await loginAs('aarav.admin@webintentos.dev');
+    const memberLogin = await loginAs('rahul@webintentos.dev');
+
+    const submitted = await request(app)
+      .post('/api/role-requests/request')
+      .set('Authorization', `Bearer ${memberLogin.token}`)
+      .send({ reason: 'I need Manager access to coordinate delivery operations.' });
+    expect(submitted.status).toBe(201);
+
+    const duplicate = await request(app)
+      .post('/api/role-requests/request')
+      .set('Authorization', `Bearer ${memberLogin.token}`)
+      .send({ reason: 'This should be rejected as duplicate.' });
+    expect(duplicate.status).toBe(409);
+
+    const approved = await request(app)
+      .post(`/api/role-requests/${submitted.body.data._id}/approve`)
+      .set('Authorization', `Bearer ${adminLogin.token}`)
+      .send({ adminComment: 'Approved based on delivery responsibilities.' });
+    expect(approved.status).toBe(200);
+
+    const freshLogin = await loginAs('rahul@webintentos.dev');
+    expect(freshLogin.user.role).toBe('Manager');
+
+    const approvedNotification = await Notification.findOne({
+      userId: memberLogin.user._id,
+      type: 'role_request_approved',
+    });
+    expect(approvedNotification).toBeTruthy();
+
+    const approveAudit = await AuditLog.findOne({ action: 'roleRequest.approve' });
+    expect(approveAudit).toBeTruthy();
+
+    const secondMember = await loginAs('ananya@webintentos.dev');
+    const rejectedSubmit = await request(app)
+      .post('/api/role-requests/request')
+      .set('Authorization', `Bearer ${secondMember.token}`)
+      .send({ reason: 'I want to manage the frontend delivery team.' });
+    expect(rejectedSubmit.status).toBe(201);
+
+    const rejected = await request(app)
+      .post(`/api/role-requests/${rejectedSubmit.body.data._id}/reject`)
+      .set('Authorization', `Bearer ${adminLogin.token}`)
+      .send({ adminComment: 'Not enough management experience yet.' });
+    expect(rejected.status).toBe(200);
+
+    const rejectedUser = await User.findById(secondMember.user._id);
+    expect(rejectedUser.role).toBe('Member');
+
+    const memberApprove = await request(app)
+      .post(`/api/role-requests/${rejectedSubmit.body.data._id}/approve`)
+      .set('Authorization', `Bearer ${secondMember.token}`)
+      .send({ adminComment: 'Unauthorized approval attempt.' });
+    expect(memberApprove.status).toBe(403);
+
+    const managerApprove = await request(app)
+      .post(`/api/role-requests/${rejectedSubmit.body.data._id}/approve`)
+      .set('Authorization', `Bearer ${freshLogin.token}`)
+      .send({ adminComment: 'Unauthorized manager approval attempt.' });
+    expect(managerApprove.status).toBe(403);
+
+    const directAdminChange = await request(app)
+      .patch(`/api/users/${secondMember.user._id}/role`)
+      .set('Authorization', `Bearer ${adminLogin.token}`)
+      .send({ role: 'Admin' });
+    expect(directAdminChange.status).toBe(403);
+
+    const roleRequestId = submitted.body.data._id;
+    const selfApprove = await request(app)
+      .post(`/api/role-requests/${roleRequestId}/approve`)
+      .set('Authorization', `Bearer ${adminLogin.token}`)
+      .send({ adminComment: 'Already reviewed.' });
+    expect(selfApprove.status).toBe(409);
+  });
+
+  it('Provides isolated evaluator demo roles and protects demo reset', async () => {
+    const roleLogins = {};
+    for (const role of ['Admin', 'Manager', 'Member']) {
+      const login = await request(app).post('/api/auth/demo/login').send({ role });
+      expect(login.status).toBe(200);
+      expect(login.body.data.user.role).toBe(role);
+      expect(login.body.data.user.isDemo).toBe(true);
+      roleLogins[role] = login.body.data.token;
+    }
+
+    const memberProjects = await request(app)
+      .get('/api/projects')
+      .set('Authorization', `Bearer ${roleLogins.Member}`);
+    expect(memberProjects.status).toBe(200);
+    expect(memberProjects.body.data.every((p) => p.isDemo)).toBe(true);
+
+    const memberCreate = await request(app)
+      .post('/api/projects')
+      .set('Authorization', `Bearer ${roleLogins.Member}`)
+      .send({ name: 'Unauthorized Demo Project', deadline: new Date(Date.now() + 86400000) });
+    expect(memberCreate.status).toBe(403);
+
+    const memberReset = await request(app)
+      .post('/api/auth/demo/reset')
+      .set('Authorization', `Bearer ${roleLogins.Member}`);
+    expect(memberReset.status).toBe(403);
   });
 });

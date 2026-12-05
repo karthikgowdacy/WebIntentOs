@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { executeWorkflowById } from '../services/workflowEngine.js';
 import { isAdmin } from '../services/rbacService.js';
+import { workspaceRecordFilter } from '../services/workspaceIsolation.js';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -12,7 +13,7 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const { status, page = 1, limit = 20 } = req.query;
-    const filter = {};
+    const filter = { ...workspaceRecordFilter(req.user) };
     if (!isAdmin(req.user)) {
       filter.userId = req.user._id;
     }

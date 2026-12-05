@@ -10,6 +10,7 @@ import { AppError, asyncHandler } from '../utils/errors.js';
 import { recordAuditLog } from '../utils/auditLogger.js';
 import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
+import { ensureDemoWorkspace, resetDemoWorkspace, getDemoWorkspaceId, DEMO_ROLES } from '../services/demoSeedService.js';
 
 const router = express.Router();
 
@@ -30,6 +31,8 @@ const loginSchema = z.object({
   email: z.string().trim().email('Valid email address is required').toLowerCase(),
   password: z.string().min(1, 'Password is required'),
 });
+
+const evaluatorRoleSchema = z.object({ role: z.enum(DEMO_ROLES) });
 
 const googleCompletionCodes = new Map();
 
@@ -321,6 +324,68 @@ router.post(
         user: user.toJSON(),
       },
     });
+  })
+);
+
+router.post(
+  '/demo/login',
+  validateBody(evaluatorRoleSchema),
+  asyncHandler(async (req, res) => {
+    if (!env.demoAccessEnabled) {
+      throw new AppError('Evaluator demo access is disabled.', 403, 'DEMO_ACCESS_DISABLED');
+    }
+
+    await ensureDemoWorkspace();
+    const emailByRole = {
+      Admin: 'evaluator.admin@demo.webintentos.local',
+      Manager: 'evaluator.manager@demo.webintentos.local',
+      Member: 'evaluator.member@demo.webintentos.local',
+    };
+    const role = req.body.role;
+    const user = await User.findOne({
+      email: emailByRole[role], role, isDemo: true,
+      workspaceId: getDemoWorkspaceId(), status: 'active',
+    });
+    if (!user) {
+      throw new AppError('The requested demo account is unavailable.', 503, 'DEMO_ACCOUNT_UNAVAILABLE');
+    }
+
+    const token = signToken(user);
+    await recordAuditLog({
+      userId: user._id,
+      action: 'auth.demoLogin',
+      result: { role: user.role, workspaceId: user.workspaceId },
+      resultSummary: `Evaluator accessed dedicated demo workspace as ${user.role}`,
+      status: 'success',
+      metadata: { isDemo: true, workspaceId: user.workspaceId },
+    });
+
+    res.json({ success: true, data: { token, user: user.toJSON(), workspace: getDemoWorkspaceId() } });
+  })
+);
+
+router.post(
+  '/demo/reset',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (!env.demoResetEnabled) {
+      throw new AppError('Demo reset is disabled.', 403, 'DEMO_RESET_DISABLED');
+    }
+    if (!req.user.isDemo || req.user.workspaceId !== getDemoWorkspaceId()) {
+      throw new AppError('Only demo workspace users may reset demo data.', 403, 'FORBIDDEN');
+    }
+    if (req.user.role !== 'Admin') {
+      throw new AppError('Only the Demo Administrator can reset the demo workspace.', 403, 'FORBIDDEN');
+    }
+
+    const summary = await resetDemoWorkspace();
+    const recreatedAdmin = await User.findOne({
+      email: 'evaluator.admin@demo.webintentos.local',
+      role: 'Admin', isDemo: true,
+      workspaceId: getDemoWorkspaceId(), status: 'active',
+    });
+    const token = recreatedAdmin ? signToken(recreatedAdmin) : null;
+    res.json({ success: true, data: { summary, token, user: recreatedAdmin?.toJSON() } });
   })
 );
 

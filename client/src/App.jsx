@@ -44,6 +44,9 @@ const SettingsPage = lazy(() =>
 const HelpPage = lazy(() =>
   import('./pages/HelpPage.jsx').then((m) => ({ default: m.HelpPage }))
 );
+const RoleRequestsPage = lazy(() =>
+  import('./pages/RoleRequestsPage.jsx').then((m) => ({ default: m.RoleRequestsPage }))
+);
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -118,6 +121,7 @@ export function App() {
                     <Route path="/activity" element={<LazyPage><ActivityHistoryPage /></LazyPage>} />
                     <Route path="/settings" element={<LazyPage><SettingsPage /></LazyPage>} />
                     <Route path="/help" element={<LazyPage><HelpPage /></LazyPage>} />
+                    <Route path="/role-requests" element={<LazyPage><RoleRequestsPage /></LazyPage>} />
                   </Route>
 
                   <Route path="*" element={<Navigate to="/" replace />} />

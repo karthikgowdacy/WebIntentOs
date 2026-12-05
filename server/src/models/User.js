@@ -65,6 +65,16 @@ const userSchema = new mongoose.Schema(
       default: 'active',
       index: true,
     },
+    isDemo: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    workspaceId: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,

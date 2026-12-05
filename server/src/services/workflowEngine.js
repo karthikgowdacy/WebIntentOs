@@ -200,6 +200,8 @@ export async function planWorkflowFromCommand({
     clarificationMessage: plan.clarificationQuestion || plan.unsupportedReason || null,
     dynamicUiType,
     errorDetails: plan.unsupported ? { code: 'UNSUPPORTED_CAPABILITY', message: plan.unsupportedReason } : null,
+    isDemo: Boolean(user.isDemo),
+    workspaceId: user.isDemo ? user.workspaceId : null,
   });
 
   if (plan.needsClarification || plan.unsupported) {
@@ -252,6 +254,17 @@ export async function executeWorkflowById({ workflowId, user, io = null }) {
     workflow.executionLock = false;
     await workflow.save();
     throw new AppError('You are not authorized to execute this workflow.', 403, 'FORBIDDEN');
+  }
+
+  if (Boolean(workflow.isDemo) !== Boolean(user.isDemo)) {
+    workflow.executionLock = false;
+    await workflow.save();
+    throw new AppError('Workflow is outside your workspace.', 403, 'WORKSPACE_FORBIDDEN');
+  }
+  if (workflow.isDemo && workflow.workspaceId !== user.workspaceId) {
+    workflow.executionLock = false;
+    await workflow.save();
+    throw new AppError('Workflow is outside your demo workspace.', 403, 'WORKSPACE_FORBIDDEN');
   }
 
   const permStep = workflow.steps.find((s) => s.stage === 'Permissions Validated');

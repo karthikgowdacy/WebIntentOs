@@ -97,6 +97,20 @@ export function AuthProvider({ children }) {
     clearSession();
   };
 
+  const demoLogin = async (role) => {
+    const res = await api.post('/auth/demo/login', { role });
+    const { token: nextToken, user: nextUser } = res.data.data;
+    persistSession(nextToken, nextUser, true);
+    return nextUser;
+  };
+
+  const resetDemo = async () => {
+    const res = await api.post('/auth/demo/reset');
+    const result = res.data.data;
+    if (result.token && result.user) persistSession(result.token, result.user, true);
+    return result.summary;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -109,6 +123,8 @@ export function AuthProvider({ children }) {
         completeGoogleLogin,
         logout,
         refreshMe,
+        demoLogin,
+        resetDemo,
       }}
     >
       {children}

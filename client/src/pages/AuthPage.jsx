@@ -18,7 +18,7 @@ import { Modal } from '../components/ui/Modal.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
 export function AuthPage() {
-  const { login, register, completeGoogleLogin } = useAuth();
+  const { login, register, completeGoogleLogin, demoLogin } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -41,6 +41,7 @@ export function AuthPage() {
   const [forgotSent, setForgotSent] = useState(false);
   const [googleOpen, setGoogleOpen] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState('');
 
   const passwordChecks = [
     { label: 'At least 8 characters', ok: password.length >= 8 },
@@ -82,6 +83,20 @@ export function AuthPage() {
   const handleGoogleLogin = () => {
     setGoogleLoading(true);
     window.location.assign('/api/auth/google');
+  };
+
+  const handleDemoLogin = async (role) => {
+    setError('');
+    setDemoLoading(role);
+    try {
+      const loggedUser = await demoLogin(role);
+      toast(`Evaluator demo signed in as ${loggedUser.role}`, { type: 'success' });
+      navigate('/dashboard');
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setDemoLoading('');
+    }
   };
 
   useEffect(() => {
@@ -463,6 +478,29 @@ export function AuthPage() {
               <span>{submitting ? 'Authenticating...' : mode === 'login' ? 'Sign In' : 'Create Account'}</span>
               <ArrowRight className="w-4 h-4" />
             </Button>
+
+            {/* Evaluator Demo Access */}
+            {mode === 'login' && (
+              <div className="p-3 rounded-lg border border-violet-500/25 bg-violet-500/5 space-y-2">
+                <div>
+                  <p className="text-xs font-semibold text-primary">Evaluator Demo Access</p>
+                  <p className="text-[11px] text-secondary mt-0.5">Independent, isolated accounts for testing every role.</p>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {['Admin', 'Manager', 'Member'].map((role) => (
+                    <button
+                      key={role}
+                      type="button"
+                      disabled={Boolean(demoLoading)}
+                      onClick={() => handleDemoLogin(role)}
+                      className="h-9 rounded-md border border-violet-500/30 bg-violet-500/10 text-[11px] font-medium text-violet-300 hover:bg-violet-500/20 disabled:opacity-60"
+                    >
+                      {demoLoading === role ? 'Signing in...' : role}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </form>
         </div>
       </div>
