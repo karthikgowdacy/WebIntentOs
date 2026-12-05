@@ -794,4 +794,20 @@ describe('WebIntentOS End-to-End Backend & AI Workflow Tests', () => {
       .set('Authorization', `Bearer ${roleLogins.Member}`);
     expect(memberReset.status).toBe(403);
   });
+
+  it('Serves demo login from the /api/auth mount prefix', async () => {
+    for (const role of ['Admin', 'Manager', 'Member']) {
+      const res = await request(app).post('/api/auth/demo/login').send({ role });
+      expect(res.status).toBe(200);
+      expect(res.body.data.token).toBeTruthy();
+      expect(res.body.data.user.role).toBe(role);
+      expect(res.body.data.user.isDemo).toBe(true);
+    }
+
+    const wrongPrefix = await request(app).post('/auth/demo/login').send({ role: 'Member' });
+    expect(wrongPrefix.status).toBe(404);
+
+    const googleStart = await request(app).get('/api/auth/google');
+    expect([302, 503]).toContain(googleStart.status);
+  });
 });

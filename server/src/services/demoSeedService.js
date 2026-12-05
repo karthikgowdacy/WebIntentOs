@@ -145,8 +145,17 @@ export async function resetDemoWorkspace() {
 
 export async function ensureDemoWorkspace() {
   const workspaceId = getDemoWorkspaceId();
-  const accountCount = await User.countDocuments({ isDemo: true, workspaceId });
-  if (accountCount !== DEMO_ROLES.length) {
+  const emailByRole = {
+    Admin: 'evaluator.admin@demo.webintentos.local',
+    Manager: 'evaluator.manager@demo.webintentos.local',
+    Member: 'evaluator.member@demo.webintentos.local',
+  };
+
+  const accounts = await Promise.all(DEMO_ROLES.map((role) =>
+    User.findOne({ email: emailByRole[role], role, isDemo: true, workspaceId, status: 'active' })
+ ));
+
+  if (accounts.some((account) => !account)) {
     await resetDemoWorkspace();
   }
 }

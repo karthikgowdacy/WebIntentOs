@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { getErrorMessage } from '../services/api.js';
+import { getBackendOrigin, getErrorMessage } from '../services/api.js';
 import { Modal } from '../components/ui/Modal.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
@@ -82,7 +82,7 @@ export function AuthPage() {
 
   const handleGoogleLogin = () => {
     setGoogleLoading(true);
-    window.location.assign('/api/auth/google');
+    window.location.assign(`${getBackendOrigin()}/api/auth/google`);
   };
 
   const handleDemoLogin = async (role) => {

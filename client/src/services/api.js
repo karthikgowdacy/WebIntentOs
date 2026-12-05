@@ -1,6 +1,19 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+function normalizeApiBaseUrl() {
+  const configured = String(import.meta.env.VITE_API_URL || '/api').trim().replace(/\/+$/, '');
+  if (!configured || configured === '/') return '/api';
+  if (/^https?:\/\//i.test(configured) && !configured.endsWith('/api')) return `${configured}/api`;
+  return configured;
+}
+
+export function getBackendOrigin() {
+  const apiBase = normalizeApiBaseUrl();
+  if (/^https?:\/\//i.test(apiBase)) return apiBase.replace(/\/api$/, '').replace(/\/+$/, '');
+  return window.location.origin;
+}
+
+const API_BASE_URL = normalizeApiBaseUrl();
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
