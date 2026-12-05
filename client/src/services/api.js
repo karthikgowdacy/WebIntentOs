@@ -1,7 +1,9 @@
 import axios from 'axios';
 
 function normalizeApiBaseUrl() {
-  const configured = String(import.meta.env.VITE_API_URL || '/api').trim().replace(/\/+$/, '');
+  const configuredValue = String(import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  const isProductionHost = typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname);
+  const configured = configuredValue || (isProductionHost ? 'https://webintentos-6h0h.onrender.com/api' : '/api');
   if (!configured || configured === '/') return '/api';
   if (/^https?:\/\//i.test(configured) && !configured.endsWith('/api')) return `${configured}/api`;
   return configured;

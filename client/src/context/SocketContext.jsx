@@ -19,7 +19,10 @@ export function SocketProvider({ children }) {
       return undefined;
     }
 
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || '/';
+    const configuredSocketUrl = String(import.meta.env.VITE_SOCKET_URL || '').trim();
+    const isProductionHost = !['localhost', '127.0.0.1'].includes(window.location.hostname);
+    const socketUrl = configuredSocketUrl || (isProductionHost ? 'https://webintentos-6h0h.onrender.com' : '/');
+
     const client = io(socketUrl, {
       auth: { token },
       transports: ['websocket', 'polling'],

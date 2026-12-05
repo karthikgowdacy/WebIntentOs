@@ -23,12 +23,19 @@ export const env = {
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
   googleRedirectUri:
-    process.env.GOOGLE_REDIRECT_URI || 'http://localhost:5000/api/auth/google/callback',
-  clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+    process.env.GOOGLE_REDIRECT_URI ||
+    (process.env.NODE_ENV === 'production'
+      ? 'https://webintentos-6h0h.onrender.com/api/auth/google/callback'
+      : 'http://localhost:5000/api/auth/google/callback'),
+  clientUrl:
+    process.env.CLIENT_URL ||
+    (process.env.NODE_ENV === 'production'
+      ? 'https://web-intent-os-chi.vercel.app'
+      : 'http://localhost:5173'),
   demoAccessEnabled:
     process.env.DEMO_ACCESS_ENABLED
       ? process.env.DEMO_ACCESS_ENABLED === 'true'
-      : process.env.NODE_ENV !== 'production',
+      : true,
   demoResetEnabled: process.env.DEMO_RESET_ENABLED === 'true',
   demoWorkspaceId: process.env.DEMO_WORKSPACE_ID || 'webintentos-hackathon-demo',
 };
