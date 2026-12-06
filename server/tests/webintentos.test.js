@@ -15,6 +15,8 @@ import { AuditLog } from '../src/models/AuditLog.js';
 import { RoleRequest } from '../src/models/RoleRequest.js';
 import { Notification } from '../src/models/Notification.js';
 import { resetDemoWorkspace } from '../src/services/demoSeedService.js';
+import { Product } from '../src/models/Product.js';
+import { Payment } from '../src/models/Payment.js';
 
 let mongod;
 let app;
@@ -765,6 +767,63 @@ describe('WebIntentOS End-to-End Backend & AI Workflow Tests', () => {
       .set('Authorization', `Bearer ${adminLogin.token}`)
       .send({ adminComment: 'Already reviewed.' });
     expect(selfApprove.status).toBe(409);
+  });
+
+  it('Handles official SNH-WD-05 product, payment, and report scenarios', async () => {
+    await Product.insertMany([
+      { name: 'UltraBook Pro 14', sku: 'TEST-LAP-1', category: 'Laptop', price: 89999, currency: 'INR', specifications: { memory: '16GB', storage: '512GB SSD' }, rating: 4.6, inStock: true, isDemo: false, workspaceId: null },
+      { name: 'Nova Gamer 16', sku: 'TEST-LAP-2', category: 'Laptop', price: 119999, currency: 'INR', specifications: { memory: '32GB', storage: '1TB SSD' }, rating: 4.7, inStock: true, isDemo: false, workspaceId: null },
+      { name: 'AirLite 13', sku: 'TEST-LAP-3', category: 'Laptop', price: 72999, currency: 'INR', specifications: { memory: '16GB', storage: '512GB SSD' }, rating: 4.4, inStock: true, isDemo: false, workspaceId: null },
+    ]);
+
+    await Payment.create({
+      transactionId: 'TXN-TEST-FAILED-0001', amount: 4599, currency: 'INR', status: 'failed',
+      paymentMethod: 'Visa ending 4242', initiatedAt: new Date(Date.now() - 86400000),
+      failureCode: 'INSUFFICIENT_FUNDS', failureMessage: 'Issuer declined the payment because of insufficient funds.',
+      isDemo: false, workspaceId: null,
+    });
+
+    const missingPayment = await request(app)
+      .post('/api/intent/plan')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ command: 'Find why this payment failed.', allowFallback: true });
+    expect(missingPayment.status).toBe(201);
+    expect(missingPayment.body.data.status).toBe('needs_clarification');
+
+    const paymentPlan = await request(app)
+      .post('/api/intent/plan')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ command: 'Investigate payment TXN-TEST-FAILED-0001.', allowFallback: true });
+    expect(paymentPlan.status).toBe(201);
+    const paymentExec = await request(app)
+      .post(`/api/workflows/${paymentPlan.body.data._id}/execute`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(paymentExec.status).toBe(200);
+    expect(paymentExec.body.data.status).toBe('completed');
+    expect(paymentExec.body.data.finalResult.confirmedCause).toContain('INSUFFICIENT_FUNDS');
+
+    const comparePlan = await request(app)
+      .post('/api/intent/plan')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ command: 'Compare "UltraBook Pro 14", "Nova Gamer 16", and "AirLite 13".', allowFallback: true });
+    expect(comparePlan.status).toBe(201);
+    const compareExec = await request(app)
+      .post(`/api/workflows/${comparePlan.body.data._id}/execute`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(compareExec.status).toBe(200);
+    expect(compareExec.body.data.finalResult.count).toBe(3);
+
+    const reportPlan = await request(app)
+      .post('/api/intent/plan')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ command: 'Prepare a project report using last month data.', allowFallback: true });
+    expect(reportPlan.status).toBe(201);
+    const reportExec = await request(app)
+      .post(`/api/workflows/${reportPlan.body.data._id}/execute`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(reportExec.status).toBe(200);
+    expect(reportExec.body.data.status).toBe('completed');
+    expect(reportExec.body.data.finalResult.primary?.verified || reportExec.body.data.finalResult.verified).toBe(true);
   });
 
   it('Provides isolated evaluator demo roles and protects demo reset', async () => {

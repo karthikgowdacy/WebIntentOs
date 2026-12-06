@@ -6,6 +6,8 @@ import { Counter } from '../models/Counter.js';
 import { WorkflowRun } from '../models/WorkflowRun.js';
 import { Approval } from '../models/Approval.js';
 import { AuditLog } from '../models/AuditLog.js';
+import { Product } from '../models/Product.js';
+import { Payment } from '../models/Payment.js';
 
 const daysFromNow = (days) => {
   const date = new Date();
@@ -27,6 +29,45 @@ export async function seedDatabase({ reset = true } = {}) {
   }
 
   const existingUsers = await User.countDocuments();
+
+  await Product.updateOne(
+    { sku: 'LAP-ULT-14', isDemo: false, workspaceId: null },
+    { $setOnInsert: {
+      name: 'UltraBook Pro 14', sku: 'LAP-ULT-14', category: 'Laptop', price: 89999,
+      currency: 'INR', specifications: { display: '14-inch 2.8K OLED', processor: 'Intel Core Ultra 7', memory: '16GB', storage: '512GB SSD' },
+      rating: 4.6, inStock: true, description: 'Lightweight performance laptop for professional workflows.', isDemo: false, workspaceId: null,
+    } },
+    { upsert: true }
+  );
+  await Product.updateOne(
+    { sku: 'LAP-GAM-16', isDemo: false, workspaceId: null },
+    { $setOnInsert: {
+      name: 'Nova Gamer 16', sku: 'LAP-GAM-16', category: 'Laptop', price: 119999,
+      currency: 'INR', specifications: { display: '16-inch QHD 165Hz', processor: 'AMD Ryzen 9', memory: '32GB', storage: '1TB SSD' },
+      rating: 4.7, inStock: true, description: 'High-performance gaming and creative workstation.', isDemo: false, workspaceId: null,
+    } },
+    { upsert: true }
+  );
+  await Product.updateOne(
+    { sku: 'LAP-TRV-13', isDemo: false, workspaceId: null },
+    { $setOnInsert: {
+      name: 'AirLite 13', sku: 'LAP-TRV-13', category: 'Laptop', price: 72999,
+      currency: 'INR', specifications: { display: '13-inch QHD', processor: 'AMD Ryzen 7', memory: '16GB', storage: '512GB SSD' },
+      rating: 4.4, inStock: true, description: 'Compact ultralight laptop optimized for travel.', isDemo: false, workspaceId: null,
+    } },
+    { upsert: true }
+  );
+
+  await Payment.updateOne(
+    { transactionId: 'TXN-DEMO-FAILED-1001', isDemo: false, workspaceId: null },
+    { $setOnInsert: {
+      transactionId: 'TXN-DEMO-FAILED-1001', amount: 4599, currency: 'INR', status: 'failed',
+      paymentMethod: 'Visa ending 4242', initiatedAt: daysFromNow(-2), completedAt: null,
+      failureCode: 'INSUFFICIENT_FUNDS', failureMessage: 'Issuer declined the payment because of insufficient funds.',
+      merchantReference: 'ORDER-1001', isDemo: false, workspaceId: null,
+    } },
+    { upsert: true }
+  );
   if (!reset && existingUsers > 0) {
     return { skipped: true };
   }

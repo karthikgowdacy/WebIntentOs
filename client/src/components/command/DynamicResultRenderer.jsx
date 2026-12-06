@@ -5,6 +5,8 @@ import {
   Download,
   FileText,
   FolderKanban,
+  CreditCard,
+  Package,
   ShieldAlert,
   ShieldCheck,
   Users,
@@ -192,6 +194,109 @@ export function DynamicResultRenderer({
 
   // Multi-step results unwrap
   const primary = finalResult.multiStep ? finalResult.primary : finalResult;
+
+  // Product Comparison
+  if (dynamicUiType === 'product_comparison' || dynamicUiType === 'product_search' || dynamicUiType === 'product_details' || primary?.products) {
+    const products = primary?.products || [];
+    return (
+      <div className="surface-card rounded-lg p-5 space-y-4">
+        <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+          <Package className="w-4 h-4 text-violet-400" />
+          <span>Verified Product Comparison ({products.length})</span>
+        </div>
+        {primary?.findings && (
+          <div className="flex flex-wrap gap-2 text-[11px]">
+            {primary.findings.lowestPriceProduct && (
+              <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">Lowest price: {primary.findings.lowestPriceProduct}</span>
+            )}
+            {primary.findings.highestRatingProduct && (
+              <span className="px-2.5 py-1 rounded-md bg-violet-500/10 border border-violet-500/25 text-violet-300">Highest rating: {primary.findings.highestRatingProduct}</span>
+            )}
+          </div>
+        )}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs min-w-[640px]">
+            <thead><tr className="border-b border-subtle text-muted"><th className="pb-2">Product</th><th className="pb-2">Price</th><th className="pb-2">Category</th><th className="pb-2">Rating</th><th className="pb-2">Stock</th><th className="pb-2">Specifications</th></tr></thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {products.map((product) => (
+                <tr key={product.id || product.sku || product.name}>
+                  <td className="py-3"><div className="font-semibold text-primary">{product.name}</div><div className="text-[10px] text-muted font-mono">{product.sku}</div></td>
+                  <td className="py-3 text-primary font-medium">{product.currency || 'INR'} {Number(product.price).toLocaleString()}</td>
+                  <td className="py-3 text-secondary">{product.category}</td>
+                  <td className="py-3 text-emerald-400">{product.rating ?? 'Not rated'}</td>
+                  <td className="py-3"><StatusBadge status={product.inStock ? 'active' : 'inactive'} /></td>
+                  <td className="py-3 text-secondary">{Object.entries(product.specifications || {}).map(([key, value]) => `${key}: ${value}`).join(' · ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  // Payment Investigation
+  if (dynamicUiType === 'payment_investigation' || primary?.transactionId && (primary?.confirmedCause !== undefined || primary?.transaction)) {
+    const transaction = primary.transaction || primary;
+    return (
+      <div className="surface-card rounded-lg p-5 space-y-4">
+        <div className="flex items-center gap-2 text-sm font-semibold text-primary"><CreditCard className="w-4 h-4 text-violet-400" />Payment Investigation</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {Object.entries({
+            transactionId: transaction.transactionId,
+            status: transaction.status,
+            amount: `${transaction.currency || 'INR'} ${transaction.amount ?? '—'}`,
+            paymentMethod: transaction.paymentMethod,
+            initiatedAt: transaction.initiatedAt ? new Date(transaction.initiatedAt).toLocaleString() : '—',
+            completedAt: transaction.completedAt ? new Date(transaction.completedAt).toLocaleString() : 'Not completed',
+            failureCode: transaction.failureCode,
+            failureMessage: transaction.failureMessage,
+          }).map(([key, value]) => (
+            <div key={key} className="surface-elevated rounded-md p-3 border border-subtle"><div className="text-[11px] text-muted capitalize">{key.replace(/([A-Z])/g, ' $1')}</div><div className="text-primary font-medium mt-1">{String(value ?? '—')}</div></div>
+          ))}
+        </div>
+        {primary.confirmedCause && <div className="p-3 rounded-md border border-rose-500/25 bg-rose-500/10 text-xs text-rose-300"><span className="font-semibold">Confirmed cause:</span> {primary.confirmedCause}</div>}
+        {primary.possibleExplanation && <div className="p-3 rounded-md border border-amber-500/25 bg-amber-500/10 text-xs text-amber-300">{primary.possibleExplanation}</div>}
+        {primary.noFinancialMutation && <p className="text-[11px] text-muted">Investigation only. No payment or refund was initiated.</p>}
+      </div>
+    );
+  }
+
+  // Historical Report
+  if (dynamicUiType === 'historical_report' || primary?.dateRange) {
+    const exportData = primary.exportFormat ? primary.report : primary;
+    const verified = exportData?.verified;
+    const metrics = exportData?.metrics || primary?.metrics || {};
+    return (
+      <div className="surface-card rounded-lg p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div><h3 className="text-sm font-semibold text-primary">Verified Historical Report</h3><p className="text-[11px] text-muted">{exportData?.dateRange ? `${new Date(exportData.dateRange.from).toLocaleDateString()} – ${new Date(exportData.dateRange.to).toLocaleDateString()}` : 'Source-backed report'}</p></div>
+          <div className="flex items-center gap-2">
+            {verified && <span className="text-[11px] px-2 py-1 rounded-md border border-emerald-500/25 text-emerald-400">Source Verified</span>}
+            <button
+              type="button"
+              onClick={() => {
+                const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `webintentos-historical-report-${Date.now()}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium surface-elevated border border-subtle text-primary"
+            >
+              <Download className="w-3.5 h-3.5" /> Export JSON
+            </button>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {Object.entries(metrics).map(([key, value]) => <div key={key} className="surface-elevated rounded-md p-3 border border-subtle"><div className="text-[11px] text-muted capitalize">{key.replace(/([A-Z])/g, ' $1')}</div><div className="text-lg font-semibold text-primary tabular-nums">{value}</div></div>)}
+        </div>
+        {exportData?.verification && <p className="text-xs text-secondary">{exportData.verification}</p>}
+      </div>
+    );
+  }
 
   // Report Preview
   if (dynamicUiType === 'report_preview' || primary?.reportTitle || finalResult?.postSteps?.some((s) => s.tool === 'generateReport')) {

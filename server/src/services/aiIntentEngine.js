@@ -45,6 +45,16 @@ Current User Context:
 Known Projects in Workspace: ${projects.map((p) => p.name).join(', ') || 'None'}
 Known Employees in Workspace: ${employees.map((e) => e.name).join(', ') || 'None'}
 
+OFFICIAL SCENARIO TOOLS:
+- searchProducts: { query?: string, names?: string[], category?: string, limit?: number }
+- getProductDetails: { name?: string, sku?: string }
+- compareProducts: { productNames?: string[], skus?: string[] }
+- getPaymentDetails: { transactionId?: string }
+- investigatePaymentFailure: { transactionId?: string }
+- getHistoricalData: { from?: string, to?: string, reportType?: "project" | "task" | "audit" | "general" }
+- verifyReport: { reportType?: "project" | "task" | "audit" | "general", from?: string, to?: string }
+- exportReport: { reportType?: "project" | "task" | "audit" | "general", format?: "markdown" | "csv" | "json", from?: string, to?: string }
+
 REGISTERED TOOLS (ONLY THESE MAY BE USED):
 1. getOverdueTasks: { scope?: "all" | "my_team" | "mine", includeUrgentUpcoming?: boolean }
 2. getProjectDetails: { projectName?: string, status?: "all" | "planning" | "active" | "on_hold" | "completed" | "archived" | "delayed" }
@@ -107,7 +117,7 @@ export function deterministicIntentFallback(command) {
   }
 
   // Unsupported capabilities check
-  if (/\b(email|slack|flight|weather|sql|drop table|shell|bash|payment|invoice)\b/i.test(lower)) {
+  if (/\b(email|slack|flight|weather|sql|drop table|shell|bash)\b/i.test(lower)) {
     return {
       intent: 'unsupported_capability',
       summary: 'Requested action is outside supported WebIntentOS capabilities.',
@@ -119,6 +129,57 @@ export function deterministicIntentFallback(command) {
       unsupported: true,
       unsupportedReason:
         'WebIntentOS only executes registered workspace operations (projects, tasks, workload analytics, reports, and approvals). External integrations or raw system commands are not permitted.',
+    };
+  }
+
+  // Product comparison
+  if (/(compare|comparison|compare these|compare these three)/i.test(lower) && /(product|products|items|laptops)/i.test(lower)) {
+    const quotedNames = [...text.matchAll(/["']([^"']+)["']/g)].map((m) => m[1].trim()).filter(Boolean);
+    const names = quotedNames.length >= 2 ? quotedNames.slice(0, 3) : [];
+    return names.length >= 2
+      ? {
+          intent: 'compare_products', summary: `Compare verified products: ${names.join(', ')}`,
+          entities: { productNames: names },
+          actions: [{ tool: 'compareProducts', arguments: { productNames: names }, description: `Compare ${names.join(', ')} using verified MongoDB records` }],
+          requiresConfirmation: false, needsClarification: false, clarificationQuestion: null, unsupported: false, unsupportedReason: null,
+        }
+      : {
+          intent: 'needs_clarification', summary: 'Product identifiers were not unambiguous.', entities: {}, actions: [],
+          requiresConfirmation: false, needsClarification: true,
+          clarificationQuestion: 'Which product names or SKUs should I compare?', unsupported: false, unsupportedReason: null,
+        };
+  }
+
+  // Payment investigation
+  const transactionMatch = text.match(/(?:transaction|payment)\s*(?:id\s*)?[#:]?\s*([A-Z0-9][A-Z0-9-]{5,159})/i);
+  if (/payment failed|why.*payment|investigate.*payment|find.*payment/i.test(lower) && !transactionMatch) {
+    return {
+      intent: 'needs_clarification', summary: 'Payment transaction ID is required.', entities: {}, actions: [],
+      requiresConfirmation: false, needsClarification: true,
+      clarificationQuestion: 'Please provide the transaction ID for the failed payment.', unsupported: false, unsupportedReason: null,
+    };
+  }
+  if (transactionMatch) {
+    const transactionId = transactionMatch[1].toUpperCase();
+    return {
+      intent: 'investigate_payment_failure', summary: `Investigate payment ${transactionId}`,
+      entities: { transactionId },
+      actions: [{ tool: 'investigatePaymentFailure', arguments: { transactionId }, description: `Retrieve and interpret verified payment failure details for ${transactionId}` }],
+      requiresConfirmation: false, needsClarification: false, clarificationQuestion: null, unsupported: false, unsupportedReason: null,
+    };
+  }
+
+  // Historical report preparation
+  if (/prepare|generate|create|weekly|last month|historical|report/i.test(lower) && /report|last month|historical/i.test(lower)) {
+    let reportType = 'general';
+    if (/project/.test(lower)) reportType = 'project';
+    else if (/task/.test(lower)) reportType = 'task';
+    else if (/audit/.test(lower)) reportType = 'audit';
+    return {
+      intent: 'prepare_historical_report', summary: 'Prepare a verified report from actual historical records.',
+      entities: { reportType, dateRange: 'last month' },
+      actions: [{ tool: 'verifyReport', arguments: { reportType }, description: 'Retrieve and verify historical source records' }, { tool: 'exportReport', arguments: { reportType, format: 'markdown' }, description: 'Prepare a Markdown export for the verified report' }],
+      requiresConfirmation: false, needsClarification: false, clarificationQuestion: null, unsupported: false, unsupportedReason: null,
     };
   }
 

@@ -156,8 +156,19 @@ export async function planWorkflowFromCommand({
     });
   }
 
-  plan.actions = validatedActions;
-  plan.requiresConfirmation = validatedActions.some((a) => a.isWriteOperation);
+  if (validatedActions.some((action) => ['getPaymentDetails', 'investigatePaymentFailure'].includes(action.tool) && !action.arguments?.transactionId)) {
+    validatedActions.length = 0;
+    plan.needsClarification = true;
+    plan.requiresConfirmation = false;
+    plan.clarificationQuestion = 'Please provide the transaction ID for the failed payment.';
+  }
+
+  if (!plan.needsClarification) plan.actions = validatedActions;
+  else plan.actions = [];
+  plan.requiresConfirmation = plan.actions.some((a) => {
+    const toolDef = TOOL_REGISTRY[a.tool];
+    return toolDef?.isWriteOperation;
+  });
 
   const steps = buildInitialSteps(command, plan);
 

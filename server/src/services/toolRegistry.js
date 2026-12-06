@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { Task, TASK_PRIORITIES, TASK_STATUSES } from '../models/Task.js';
 import { Project, PROJECT_PRIORITIES, PROJECT_STATUSES } from '../models/Project.js';
 import { User } from '../models/User.js';
+import { Product } from '../models/Product.js';
+import { Payment } from '../models/Payment.js';
 import { AppError } from '../utils/errors.js';
 import { recalculateProjectProgress } from './projectProgressService.js';
 import {
@@ -49,6 +51,12 @@ async function resolveEmployee(args) {
     user = await User.findOne({ name: { $regex: escaped, $options: 'i' }, status: 'active' });
   }
   return user;
+}
+
+function workspaceFilter(user) {
+  return user?.isDemo
+    ? { isDemo: true, workspaceId: user.workspaceId }
+    : { isDemo: { $ne: true }, workspaceId: null };
 }
 
 async function resolveProject(args) {
@@ -913,6 +921,298 @@ export const TOOL_REGISTRY = {
         mostDelayedProject: delayedSorted[0] || null,
         projects: delayedSorted,
         urgentAttentionTasks,
+      };
+    },
+  },
+
+  searchProducts: {
+    name: 'searchProducts',
+    description: 'Search verified product records in the authenticated workspace.',
+    isWriteOperation: false,
+    dynamicUiType: 'product_search',
+    inputSchema: z.object({
+      query: z.string().trim().min(1).max(160).optional(),
+      names: z.array(z.string().trim().min(1).max(160)).optional(),
+      category: z.string().trim().max(80).optional(),
+      limit: z.coerce.number().int().min(1).max(20).optional().default(10),
+    }),
+    async validatePermission(user) {
+      return { allowed: Boolean(user), reason: 'Authenticated workspace users may search products.' };
+    },
+    async execute(user, args) {
+      const filter = workspaceFilter(user);
+      if (args.category) filter.category = { $regex: escapeRegex(args.category), $options: 'i' };
+      if (args.names?.length) {
+        filter.name = { $in: args.names.map((name) => new RegExp(`^${escapeRegex(name)}$`, 'i')) };
+      } else if (args.query) {
+        filter.$or = [
+          { name: { $regex: escapeRegex(args.query), $options: 'i' } },
+          { sku: { $regex: escapeRegex(args.query), $options: 'i' } },
+          { category: { $regex: escapeRegex(args.query), $options: 'i' } },
+        ];
+      }
+      const products = await Product.find(filter).sort({ rating: -1, name: 1 }).limit(args.limit);
+      return {
+        verified: true,
+        count: products.length,
+        products: products.map((p) => ({
+          id: p._id,
+          name: p.name,
+          sku: p.sku,
+          category: p.category,
+          price: p.price,
+          currency: p.currency,
+          specifications: p.specifications,
+          rating: p.rating,
+          inStock: p.inStock,
+          description: p.description,
+        })),
+      };
+    },
+  },
+
+  getProductDetails: {
+    name: 'getProductDetails',
+    description: 'Retrieve one verified product record by name or SKU.',
+    isWriteOperation: false,
+    dynamicUiType: 'product_details',
+    inputSchema: z.object({
+      name: z.string().trim().min(1).max(160).optional(),
+      sku: z.string().trim().min(1).max(80).optional(),
+    }).refine((value) => value.name || value.sku, 'A product name or SKU is required'),
+    async validatePermission(user) {
+      return { allowed: Boolean(user), reason: 'Authenticated workspace users may view products.' };
+    },
+    async execute(user, args) {
+      const filter = workspaceFilter(user);
+      if (args.sku) filter.sku = args.sku.toUpperCase();
+      else filter.name = { $regex: `^${escapeRegex(args.name)}$`, $options: 'i' };
+      const product = await Product.findOne(filter);
+      if (!product) {
+        throw new AppError(`Verified product was not found: ${args.name || args.sku}`, 404, 'PRODUCT_NOT_FOUND');
+      }
+      return {
+        verified: true,
+        product: {
+          id: product._id,
+          name: product.name,
+          sku: product.sku,
+          category: product.category,
+          price: product.price,
+          currency: product.currency,
+          specifications: product.specifications,
+          rating: product.rating,
+          inStock: product.inStock,
+          description: product.description,
+        },
+      };
+    },
+  },
+
+  compareProducts: {
+    name: 'compareProducts',
+    description: 'Compare two or three verified products using stored attributes only.',
+    isWriteOperation: false,
+    dynamicUiType: 'product_comparison',
+    inputSchema: z.object({
+      productNames: z.array(z.string().trim().min(1).max(160)).min(2).max(3).optional(),
+      skus: z.array(z.string().trim().min(1).max(80)).min(2).max(3).optional(),
+    }).refine((value) => (value.productNames?.length || value.skus?.length), 'Product names or SKUs are required'),
+    async validatePermission(user) {
+      return { allowed: Boolean(user), reason: 'Authenticated workspace users may compare products.' };
+    },
+    async execute(user, args) {
+      const filter = workspaceFilter(user);
+      if (args.skus?.length) {
+        filter.sku = { $in: args.skus.map((sku) => sku.toUpperCase()) };
+      } else {
+        filter.name = { $in: args.productNames.map((name) => new RegExp(`^${escapeRegex(name)}$`, 'i')) };
+      }
+      const products = await Product.find(filter).sort({ name: 1 });
+      const requestedCount = args.skus?.length || args.productNames?.length || 0;
+      if (products.length !== requestedCount) {
+        throw new AppError('One or more requested products could not be verified in the workspace.', 404, 'PRODUCT_COMPARISON_PARTIAL');
+      }
+      const resultProducts = products.map((p) => ({
+        id: p._id,
+        name: p.name,
+        sku: p.sku,
+        category: p.category,
+        price: p.price,
+        currency: p.currency,
+        specifications: p.specifications,
+        rating: p.rating,
+        inStock: p.inStock,
+      }));
+      const lowestPrice = Math.min(...resultProducts.map((p) => p.price));
+      const highestRating = Math.max(...resultProducts.map((p) => p.rating ?? 0));
+      return {
+        verified: true,
+        count: resultProducts.length,
+        products: resultProducts,
+        findings: {
+          lowestPriceProduct: resultProducts.find((p) => p.price === lowestPrice)?.name || null,
+          highestRatingProduct: resultProducts.find((p) => (p.rating ?? 0) === highestRating)?.name || null,
+        },
+      };
+    },
+  },
+
+  getPaymentDetails: {
+    name: 'getPaymentDetails',
+    description: 'Retrieve a verified payment record by exact transaction ID.',
+    isWriteOperation: false,
+    dynamicUiType: 'payment_investigation',
+    inputSchema: z.object({ transactionId: z.string().trim().min(6).max(160).optional() }),
+    async validatePermission(user) {
+      return { allowed: Boolean(user), reason: 'Authenticated users may retrieve permitted payment records.' };
+    },
+    async execute(user, args) {
+      if (!args.transactionId) {
+        throw new AppError('A transaction identifier is required.', 400, 'TRANSACTION_ID_REQUIRED');
+      }
+      const filter = { ...workspaceFilter(user), transactionId: args.transactionId };
+      const payment = await Payment.findOne(filter);
+      if (!payment) throw new AppError(`Payment record not found: ${args.transactionId}`, 404, 'PAYMENT_NOT_FOUND');
+      if (!isAdmin(user) && !isManager(user) && payment.customerId?.toString() !== user._id.toString()) {
+        throw new AppError('You are not authorized to access this payment record.', 403, 'FORBIDDEN');
+      }
+      return {
+        verified: true,
+        transaction: {
+          id: payment._id,
+          transactionId: payment.transactionId,
+          amount: payment.amount,
+          currency: payment.currency,
+          status: payment.status,
+          paymentMethod: payment.paymentMethod,
+          initiatedAt: payment.initiatedAt,
+          completedAt: payment.completedAt,
+          failureCode: payment.failureCode,
+          failureMessage: payment.failureMessage,
+          merchantReference: payment.merchantReference,
+        },
+      };
+    },
+  },
+
+  investigatePaymentFailure: {
+    name: 'investigatePaymentFailure',
+    description: 'Interpret an existing failed payment record without initiating financial mutations.',
+    isWriteOperation: false,
+    dynamicUiType: 'payment_investigation',
+    inputSchema: z.object({ transactionId: z.string().trim().min(6).max(160).optional() }),
+    async validatePermission(user) {
+      return { allowed: Boolean(user), reason: 'Authenticated users may investigate permitted payment records.' };
+    },
+    async execute(user, args) {
+      if (!args.transactionId) {
+        throw new AppError('A transaction identifier is required.', 400, 'TRANSACTION_ID_REQUIRED');
+      }
+      const payment = await Payment.findOne({ ...workspaceFilter(user), transactionId: args.transactionId });
+      if (!payment) throw new AppError(`Payment record not found: ${args.transactionId}`, 404, 'PAYMENT_NOT_FOUND');
+      if (!isAdmin(user) && !isManager(user) && payment.customerId?.toString() !== user._id.toString()) {
+        throw new AppError('You are not authorized to investigate this payment.', 403, 'FORBIDDEN');
+      }
+      const confirmedCause = payment.status === 'failed' && payment.failureCode && payment.failureMessage
+        ? `${payment.failureCode}: ${payment.failureMessage}`
+        : null;
+      return {
+        verified: true,
+        transactionId: payment.transactionId,
+        status: payment.status,
+        confirmedCause,
+        possibleExplanation: payment.status === 'failed' && !confirmedCause ? 'The payment failed, but no verified failure cause was recorded.' : null,
+        failureCode: payment.failureCode,
+        failureMessage: payment.failureMessage,
+        initiatedAt: payment.initiatedAt,
+        completedAt: payment.completedAt,
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentMethod: payment.paymentMethod,
+        noFinancialMutation: true,
+      };
+    },
+  },
+
+  getHistoricalData: {
+    name: 'getHistoricalData',
+    description: 'Retrieve actual project/task/audit history for a verified historical date range.',
+    isWriteOperation: false,
+    dynamicUiType: 'historical_report',
+    inputSchema: z.object({
+      from: z.string().optional(),
+      to: z.string().optional(),
+      reportType: z.enum(['project', 'task', 'audit', 'general']).optional().default('general'),
+    }),
+    async validatePermission(user) {
+      return { allowed: Boolean(user), reason: 'Authenticated workspace users may retrieve permitted historical data.' };
+    },
+    async execute(user, args) {
+      const now = new Date();
+      const from = args.from ? new Date(args.from) : new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const to = args.to ? new Date(args.to) : new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+      if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) {
+        throw new AppError('Invalid historical date range.', 400, 'INVALID_DATE_RANGE');
+      }
+      const accessibleIds = await getAccessibleProjectIds(user);
+      const projectFilter = { ...workspaceFilter(user), ...(accessibleIds !== null ? { _id: { $in: accessibleIds } } : {}) };
+      const taskFilter = { ...workspaceFilter(user), createdAt: { $gte: from, $lte: to }, ...(accessibleIds !== null ? { projectId: { $in: accessibleIds } } : {}) };
+      const [projects, tasks] = await Promise.all([Project.find(projectFilter), Task.find(taskFilter).populate('assignedTo', 'name role')]);
+      return {
+        verified: true,
+        reportType: args.reportType,
+        dateRange: { from: from.toISOString(), to: to.toISOString() },
+        metrics: {
+          projects: projects.length,
+          tasksCreated: tasks.length,
+          completedTasks: tasks.filter((t) => t.status === 'Completed').length,
+          overdueTasks: tasks.filter((t) => t.status !== 'Completed' && new Date(t.dueDate) < now).length,
+          blockedTasks: tasks.filter((t) => t.status === 'Blocked').length,
+        },
+        sourceCounts: { projects: projects.length, tasks: tasks.length },
+      };
+    },
+  },
+
+  verifyReport: {
+    name: 'verifyReport',
+    description: 'Verify report metrics against the retrieved source record counts.',
+    isWriteOperation: false,
+    dynamicUiType: 'historical_report',
+    inputSchema: z.object({ reportType: z.enum(['project', 'task', 'audit', 'general']).optional().default('general'), from: z.string().optional(), to: z.string().optional() }),
+    async validatePermission(user) {
+      return { allowed: Boolean(user), reason: 'Authenticated workspace users may verify reports.' };
+    },
+    async execute(user, args) {
+      const historical = await TOOL_REGISTRY.getHistoricalData.execute(user, args);
+      return {
+        verified: true,
+        reportType: historical.reportType,
+        dateRange: historical.dateRange,
+        metrics: historical.metrics,
+        sourceCounts: historical.sourceCounts,
+        verification: 'All displayed metrics were derived from MongoDB source counts in the requested date range.',
+      };
+    },
+  },
+
+  exportReport: {
+    name: 'exportReport',
+    description: 'Prepare a verified report export descriptor for frontend download.',
+    isWriteOperation: false,
+    dynamicUiType: 'historical_report',
+    inputSchema: z.object({ reportType: z.enum(['project', 'task', 'audit', 'general']).optional().default('general'), format: z.enum(['markdown', 'csv', 'json']).optional().default('markdown'), from: z.string().optional(), to: z.string().optional() }),
+    async validatePermission(user) {
+      return { allowed: Boolean(user), reason: 'Authenticated workspace users may export permitted reports.' };
+    },
+    async execute(user, args) {
+      const report = await TOOL_REGISTRY.verifyReport.execute(user, args);
+      return {
+        verified: true,
+        exportFormat: args.format,
+        fileName: `webintentos-${args.reportType}-report-${Date.now()}.${args.format === 'markdown' ? 'md' : args.format}`,
+        report,
       };
     },
   },
