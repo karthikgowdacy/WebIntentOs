@@ -17,7 +17,11 @@ async function bootstrap() {
   }
 
   await connectDB();
-  await normalizeProductionWorkspaceUsers();
+  try {
+    await normalizeProductionWorkspaceUsers();
+  } catch (migrationError) {
+    console.error('[Startup] Workspace normalization skipped:', migrationError?.message || 'Unknown migration error');
+  }
 
   // Seed automatically ONLY in isolated automated test-memory mode (NODE_ENV=test + USE_IN_MEMORY_DB=true)
   if (env.nodeEnv === 'test' && env.useInMemoryDb) {
@@ -47,6 +51,12 @@ async function bootstrap() {
 }
 
 bootstrap().catch((err) => {
-  console.error('[Startup Error]', err);
+  console.error('[Startup Error]', {
+    message: err?.message,
+    code: err?.code,
+    mongodbConfigured: Boolean(env.mongodbUri),
+    jwtConfigured: Boolean(env.jwtSecret),
+    nodeEnv: env.nodeEnv,
+  });
   process.exit(1);
 });
