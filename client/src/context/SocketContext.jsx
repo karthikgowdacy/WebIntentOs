@@ -29,12 +29,20 @@ export function SocketProvider({ children }) {
       reconnectionAttempts: 5,
     });
 
-    client.on('connect', () => setConnected(true));
+    client.on('connect', () => {
+      setConnected(true);
+      client.emit('presence:heartbeat');
+    });
     client.on('disconnect', () => setConnected(false));
 
     setSocket(client);
 
+    const heartbeat = window.setInterval(() => {
+      if (client.connected) client.emit('presence:heartbeat');
+    }, 30000);
+
     return () => {
+      window.clearInterval(heartbeat);
       client.disconnect();
     };
   }, [isAuthenticated, token]);

@@ -30,6 +30,8 @@ export function AuthPage() {
   const [password, setPassword] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [department, setDepartment] = useState(searchParams.get('dept') || 'Engineering');
+  const [requestedRole, setRequestedRole] = useState('Member');
+  const [reason, setReason] = useState('');
   const [inviteCode, setInviteCode] = useState(searchParams.get('invite') || '');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
@@ -64,7 +66,12 @@ export function AuthPage() {
           setSubmitting(false);
           return;
         }
-        const registered = await register({ name, email, password, jobTitle, department });
+        const registered = await register({ name, email, password, jobTitle, department, requestedRole, reason });
+        if (registered.pendingApproval) {
+          toast('Registration submitted. Awaiting Admin approval.', { type: 'success' });
+          navigate('/auth', { replace: true });
+          return;
+        }
         toast(`Account verified & onboarded as ${registered.role}`, { type: 'success' });
       }
       navigate('/dashboard');
@@ -102,6 +109,13 @@ export function AuthPage() {
   useEffect(() => {
     const googleCode = searchParams.get('code');
     const googleError = searchParams.get('google_error');
+    const registrationPending = searchParams.get('registration_pending');
+
+    if (registrationPending) {
+      setError('Registration submitted. Awaiting Admin approval before workspace access.');
+      navigate('/auth', { replace: true });
+      return;
+    }
 
     if (googleError) {
       setError(
@@ -383,6 +397,31 @@ export function AuthPage() {
                       <option value="Analytics">Analytics</option>
                       <option value="Design Systems">Design Systems</option>
                     </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-secondary mb-1.5">Requested Access</label>
+                    <select
+                      value={requestedRole}
+                      onChange={(e) => setRequestedRole(e.target.value)}
+                      className="w-full h-9 px-3 rounded-md text-xs surface-card border border-subtle text-primary"
+                    >
+                      <option value="Member">Member</option>
+                      <option value="Manager">Manager</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-secondary mb-1.5">Request Reason</label>
+                    <input
+                      type="text"
+                      required
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                      placeholder="Why do you need this access?"
+                      className="w-full h-9 px-3 rounded-md text-xs surface-card border border-subtle text-primary placeholder:text-muted"
+                    />
                   </div>
                 </div>
               </>

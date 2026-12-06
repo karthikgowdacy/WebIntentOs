@@ -41,6 +41,9 @@ const TeamPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage.jsx').then((m) => ({ default: m.SettingsPage }))
 );
+const NotificationsPage = lazy(() =>
+  import('./pages/NotificationsPage.jsx').then((m) => ({ default: m.NotificationsPage }))
+);
 const HelpPage = lazy(() =>
   import('./pages/HelpPage.jsx').then((m) => ({ default: m.HelpPage }))
 );
@@ -119,6 +122,7 @@ export function App() {
                     <Route path="/analytics" element={<LazyPage><AnalyticsPage /></LazyPage>} />
                     <Route path="/approvals" element={<LazyPage><ApprovalsPage /></LazyPage>} />
                     <Route path="/activity" element={<LazyPage><ActivityHistoryPage /></LazyPage>} />
+                    <Route path="/notifications" element={<LazyPage><NotificationsPage /></LazyPage>} />
                     <Route path="/settings" element={<LazyPage><SettingsPage /></LazyPage>} />
                     <Route path="/help" element={<LazyPage><HelpPage /></LazyPage>} />
                     <Route path="/role-requests" element={<LazyPage><RoleRequestsPage /></LazyPage>} />

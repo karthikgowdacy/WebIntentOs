@@ -50,6 +50,7 @@ REGISTERED TOOLS (ONLY THESE MAY BE USED):
 2. getProjectDetails: { projectName?: string, status?: "all" | "planning" | "active" | "on_hold" | "completed" | "archived" | "delayed" }
 3. getTeamWorkload: { scope?: "all" | "my_team" | "mine" }
 4. getMyTasks: { pendingOnly?: boolean, status?: "all" | "Todo" | "In Progress" | "Completed" | "Blocked" }
+5. createProject: { name: string, description?: string, priority?: "low" | "medium" | "high" | "critical", status?: "planning" | "active" | "on_hold" | "completed" | "archived", deadline?: string }
 5. assignTask: { taskNumber?: number, taskTitle?: string, selectMostUrgentOverdue?: boolean, assigneeName: string }
 6. updateTaskStatus: { taskNumber?: number, taskTitle?: string, status: "Todo" | "In Progress" | "Completed" | "Blocked" }
 7. createTask: { title: string, description?: string, projectName: string, assigneeName?: string, priority?: "low" | "medium" | "high" | "urgent", dueDate?: string }
@@ -75,7 +76,7 @@ STRICT RULES:
 - Note on employee names: If the user mentions an employee name (even one not in the list above, e.g. "Zara"), STILL pass that exact name to assignTask's assigneeName so the backend validation cleanly reports that the employee does not exist!
 - If the command is ambiguous (e.g., "Assign this task to Rahul" or "Mark it done" without specifying which task number/title or "most urgent"), set "needsClarification": true, "clarificationQuestion": "helpful question", and "actions": [].
 - If the command requests capabilities outside WebIntentOS (e.g., sending emails, booking flights, running raw database queries, deleting all users), set "unsupported": true, "unsupportedReason": "clear explanation", and "actions": [].
-- Set "requiresConfirmation": true whenever any action is assignTask, updateTaskStatus, createTask, or deleteProject.
+- Set "requiresConfirmation": true whenever any action is createProject, assignTask, updateTaskStatus, createTask, or deleteProject.
 - For multi-step objectives like "Find all overdue tasks, identify the employees responsible, assign the most urgent task to Rahul, and generate a priority report":
   emit [getOverdueTasks, assignTask(selectMostUrgentOverdue: true, assigneeName: "Rahul"), generateReport(reportType: "priority_overdue")].`;
 }
@@ -141,6 +142,43 @@ export function deterministicIntentFallback(command) {
       requiresConfirmation: true,
       needsClarification: !assigneeName,
       clarificationQuestion: !assigneeName ? 'Who should the most urgent task be assigned to?' : null,
+      unsupported: false,
+      unsupportedReason: null,
+    };
+  }
+
+  // Create project
+  const createProjectMatch = text.match(/create\s+(?:a\s+)?(?:new\s+)?project\s+(?:named\s+)?["']?(.+?)["']?$/i);
+  if (lower.includes('create') && lower.includes('project') && createProjectMatch) {
+    const projectName = createProjectMatch[1].replace(/[.!?]+$/, '').trim();
+    if (projectName && projectName !== 'project') {
+      return {
+        intent: 'create_project',
+        summary: `Create project ${projectName}`,
+        entities: { projectName },
+        actions: [{ tool: 'createProject', arguments: { name: projectName }, description: `Create project "${projectName}"` }],
+        requiresConfirmation: true,
+        needsClarification: false,
+        clarificationQuestion: null,
+        unsupported: false,
+        unsupportedReason: null,
+      };
+    }
+  }
+
+  // Create task
+  const createTaskMatch = text.match(/create\s+(?:a\s+)?task\s+(?:for\s+)?(.+?)\s+(?:for|in)\s+(?:the\s+)?project\s+(.+)$/i);
+  if (lower.includes('create') && lower.includes('task') && createTaskMatch) {
+    const taskTitle = createTaskMatch[1].replace(/[.!?]+$/, '').trim();
+    const projectName = createTaskMatch[2].replace(/[.!?]+$/, '').trim();
+    return {
+      intent: 'create_task',
+      summary: `Create task ${taskTitle} in ${projectName}`,
+      entities: { taskTitle, projectName },
+      actions: [{ tool: 'createTask', arguments: { title: taskTitle, projectName }, description: `Create task "${taskTitle}" in "${projectName}"` }],
+      requiresConfirmation: true,
+      needsClarification: false,
+      clarificationQuestion: null,
       unsupported: false,
       unsupportedReason: null,
     };

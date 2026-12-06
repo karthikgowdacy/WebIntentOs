@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 
 export const USER_ROLES = ['Admin', 'Manager', 'Member'];
-export const USER_STATUSES = ['active', 'inactive'];
+export const USER_STATUSES = ['active', 'pending', 'inactive'];
 
 const userSchema = new mongoose.Schema(
   {

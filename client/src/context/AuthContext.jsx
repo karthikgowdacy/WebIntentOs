@@ -88,9 +88,12 @@ export function AuthProvider({ children }) {
 
   const register = async (payload) => {
     const res = await api.post('/auth/register', payload);
-    const { token: nextToken, user: nextUser } = res.data.data;
-    persistSession(nextToken, nextUser, true);
-    return nextUser;
+    const result = res.data.data;
+    if (result.token && result.user) {
+      persistSession(result.token, result.user, true);
+      return result.user;
+    }
+    return result;
   };
 
   const logout = () => {

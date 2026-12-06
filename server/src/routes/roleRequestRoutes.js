@@ -71,7 +71,7 @@ router.post(
       workspaceId: req.user.isDemo ? req.user.workspaceId : null,
     });
 
-    req.app.get('io')?.emit('role-request:created', { roleRequestId: roleRequest._id });
+    req.app.get('io')?.to(`role:Admin:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('role-request:created', { roleRequestId: roleRequest._id });
     res.status(201).json({ success: true, data: await RoleRequest.findById(roleRequest._id).populate('userId', 'name email role jobTitle department') });
   })
 );
@@ -163,7 +163,7 @@ router.post(
       workspaceId: roleRequest.workspaceId,
     });
 
-    req.app.get('io')?.emit('role-request:updated', { roleRequestId: roleRequest._id, status: 'approved' });
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('role-request:updated', { roleRequestId: roleRequest._id, status: 'approved' });
     res.json({ success: true, data: await RoleRequest.findById(roleRequest._id).populate('userId', 'name email role jobTitle department').populate('reviewedBy', 'name email role') });
   })
 );
@@ -203,7 +203,7 @@ router.post(
       metadata: { adminComment: req.body.adminComment, roleRequestId: roleRequest._id, isDemo: roleRequest.isDemo, workspaceId: roleRequest.workspaceId },
     });
 
-    req.app.get('io')?.emit('role-request:updated', { roleRequestId: roleRequest._id, status: 'rejected' });
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('role-request:updated', { roleRequestId: roleRequest._id, status: 'rejected' });
     res.json({ success: true, data: await RoleRequest.findById(roleRequest._id).populate('userId', 'name email role jobTitle department').populate('reviewedBy', 'name email role') });
   })
 );

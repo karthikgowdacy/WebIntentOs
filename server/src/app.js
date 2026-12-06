@@ -19,6 +19,7 @@ import analyticsRoutes from './routes/analyticsRoutes.js';
 import auditRoutes from './routes/auditRoutes.js';
 import roleRequestRoutes from './routes/roleRequestRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
+import membershipRoutes from './routes/membershipRoutes.js';
 
 export function createApp() {
   const app = express();
@@ -121,6 +122,7 @@ export function createApp() {
   app.use('/api/audit', auditRoutes);
   app.use('/api/role-requests', roleRequestRoutes);
   app.use('/api/notifications', notificationRoutes);
+  app.use('/api/memberships', membershipRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

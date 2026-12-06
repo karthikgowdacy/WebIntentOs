@@ -62,6 +62,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/analytics', label: 'Analytics', icon: BarChart3, desc: 'Completion trends, workload balance, and delay analysis' },
       { to: '/activity', label: 'Activity History', icon: Activity, desc: 'Immutable backend audit log of intents and mutations' },
+      { to: '/notifications', label: 'Notifications', icon: Bell, desc: 'Workspace approvals, assignments, comments and account activity' },
     ],
   },
 ];

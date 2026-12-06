@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { Task, TASK_PRIORITIES, TASK_STATUSES } from '../models/Task.js';
-import { Project } from '../models/Project.js';
+import { Project, PROJECT_PRIORITIES, PROJECT_STATUSES } from '../models/Project.js';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/errors.js';
 import { recalculateProjectProgress } from './projectProgressService.js';
@@ -580,6 +580,77 @@ export const TOOL_REGISTRY = {
     },
   },
 
+  createProject: {
+    name: 'createProject',
+    description: 'Create a genuine project in the authenticated user workspace. Requires approval.',
+    isWriteOperation: true,
+    dynamicUiType: 'project_mutation',
+    inputSchema: z.object({
+      name: z.string().trim().min(2).max(120),
+      description: z.string().trim().max(1500).optional().default(''),
+      priority: z.enum(PROJECT_PRIORITIES).optional().default('medium'),
+      status: z.enum(PROJECT_STATUSES).optional().default('planning'),
+      deadline: z.string().optional(),
+    }),
+    async validatePermission(user, args) {
+      if (!canCreateProject(user)) {
+        throw new AppError(`Permission denied: ${user.role} cannot create projects.`, 403, 'FORBIDDEN');
+      }
+      const deadline = args.deadline ? new Date(args.deadline) : new Date(Date.now() + 30 * 86400000);
+      if (Number.isNaN(deadline.getTime())) throw new AppError('Invalid project deadline.', 400, 'INVALID_DATE');
+
+      return {
+        allowed: true,
+        resolvedArgs: {
+          name: args.name,
+          description: args.description || '',
+          priority: args.priority,
+          status: args.status,
+          deadline: deadline.toISOString(),
+        },
+        approvalMeta: {
+          proposedAction: `Create Project "${args.name}"`,
+          targetModel: 'Project',
+          targetId: null,
+          targetSnapshot: null,
+          summary: {
+            projectName: args.name,
+            description: args.description || '',
+            priority: args.priority,
+            status: args.status,
+            deadline: deadline.toISOString(),
+          },
+          reason: `Create a new project named "${args.name}" in the authenticated workspace.`,
+        },
+      };
+    },
+    async execute(user, args) {
+      if (!canCreateProject(user)) throw new AppError('Permission denied.', 403, 'FORBIDDEN');
+      const created = await Project.create({
+        name: args.name,
+        description: args.description || '',
+        ownerId: user._id,
+        members: [user._id],
+        priority: args.priority || 'medium',
+        status: args.status || 'planning',
+        startDate: new Date(),
+        deadline: new Date(args.deadline),
+        isDemo: Boolean(user.isDemo),
+        workspaceId: user.isDemo ? user.workspaceId : null,
+      });
+      const verified = await Project.findById(created._id);
+      if (!verified) throw new AppError('Verification failed: project was not persisted.', 500, 'VERIFICATION_FAILED');
+      return {
+        verified: true,
+        projectId: verified._id,
+        name: verified.name,
+        status: verified.status,
+        priority: verified.priority,
+        deadline: verified.deadline,
+      };
+    },
+  },
+
   createTask: {
     name: 'createTask',
     description: 'Create a new task under an existing project. Requires approval.',
@@ -658,6 +729,8 @@ export const TOOL_REGISTRY = {
         priority: args.priority || 'medium',
         status: 'Todo',
         dueDate: new Date(args.dueDate),
+        isDemo: Boolean(user.isDemo),
+        workspaceId: user.isDemo ? user.workspaceId : null,
       });
 
       await recalculateProjectProgress(project._id);

@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 const notificationSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    type: { type: String, enum: ['role_request_submitted', 'role_request_approved', 'role_request_rejected'], required: true },
+    type: { type: String, enum: ['role_request_submitted', 'role_request_approved', 'role_request_rejected', 'task_assigned', 'task_updated', 'task_comment', 'project_updated', 'membership_approved', 'membership_rejected', 'login', 'registration'], required: true },
     title: { type: String, required: true, trim: true, maxlength: 160 },
     message: { type: String, required: true, trim: true, maxlength: 1000 },
     read: { type: Boolean, default: false, index: true },

@@ -154,7 +154,7 @@ router.post(
       status: 'success',
     });
 
-    req.app.get('io')?.emit('workspace:updated', { type: 'project_created', projectId: project._id });
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('workspace:updated', { type: 'project_created', projectId: project._id });
 
     res.status(201).json({ success: true, data: populated });
   })
@@ -228,7 +228,7 @@ router.put(
       status: 'success',
     });
 
-    req.app.get('io')?.emit('workspace:updated', { type: 'project_updated', projectId: updated._id });
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('workspace:updated', { type: 'project_updated', projectId: updated._id });
 
     res.json({ success: true, data: updated });
   })
@@ -263,7 +263,7 @@ router.delete(
       status: 'success',
     });
 
-    req.app.get('io')?.emit('workspace:updated', { type: 'project_deleted', projectId: project._id });
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('workspace:updated', { type: 'project_deleted', projectId: project._id });
 
     res.json({
       success: true,

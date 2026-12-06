@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { Task, TASK_PRIORITIES, TASK_STATUSES } from '../models/Task.js';
 import { Project } from '../models/Project.js';
 import { User } from '../models/User.js';
+import { TaskComment } from '../models/TaskComment.js';
+import { Notification } from '../models/Notification.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
@@ -185,7 +187,7 @@ router.post(
       status: 'success',
     });
 
-    req.app.get('io')?.emit('workspace:updated', { type: 'task_created', taskId: task._id });
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('workspace:updated', { type: 'task_created', taskId: task._id });
 
     res.status(201).json({ success: true, data: populated });
   })
@@ -282,7 +284,7 @@ router.put(
       status: 'success',
     });
 
-    req.app.get('io')?.emit('workspace:updated', { type: 'task_updated', taskId: task._id });
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('workspace:updated', { type: 'task_updated', taskId: task._id });
 
     res.json({ success: true, data: populated });
   })
@@ -318,9 +320,81 @@ router.delete(
       status: 'success',
     });
 
-    req.app.get('io')?.emit('workspace:updated', { type: 'task_deleted', taskId: task._id });
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('workspace:updated', { type: 'task_deleted', taskId: task._id });
 
     res.json({ success: true, data: { deletedTaskId: task._id, taskNumber: task.taskNumber } });
+  })
+);
+
+const taskCommentSchema = z.object({ text: z.string().trim().min(1).max(2000) });
+
+router.get(
+  '/:id/comments',
+  asyncHandler(async (req, res) => {
+    const task = await findTaskByIdOrNumber(req.params.id);
+    if (!task) throw new AppError('Task not found.', 404, 'TASK_NOT_FOUND');
+    const project = await Project.findById(task.projectId);
+    if (!canViewTask(req.user, task, project)) throw new AppError('You do not have access to this task.', 403, 'FORBIDDEN');
+
+    const workspaceFilter = req.user.isDemo
+      ? { isDemo: true, workspaceId: req.user.workspaceId }
+      : { isDemo: { $ne: true }, workspaceId: null };
+    const comments = await TaskComment.find({ taskId: task._id, ...workspaceFilter })
+      .populate('userId', 'name email role')
+      .sort({ createdAt: 1 });
+    res.json({ success: true, data: comments });
+  })
+);
+
+router.post(
+  '/:id/comments',
+  validateBody(taskCommentSchema),
+  asyncHandler(async (req, res) => {
+    const task = await findTaskByIdOrNumber(req.params.id);
+    if (!task) throw new AppError('Task not found.', 404, 'TASK_NOT_FOUND');
+    const project = await Project.findById(task.projectId);
+    if (!canViewTask(req.user, task, project)) throw new AppError('You do not have access to this task.', 403, 'FORBIDDEN');
+
+    const comment = await TaskComment.create({
+      taskId: task._id,
+      projectId: project._id,
+      userId: req.user._id,
+      text: req.body.text,
+      isDemo: Boolean(req.user.isDemo),
+      workspaceId: req.user.isDemo ? req.user.workspaceId : null,
+    });
+
+    const assigneeId = task.assignedTo?._id?.toString() || task.assignedTo?.toString();
+    if (assigneeId && assigneeId !== req.user._id.toString()) {
+      await Notification.create({
+        userId: assigneeId,
+        type: 'task_comment',
+        title: `New comment on Task #${task.taskNumber}`,
+        message: `${req.user.name}: ${req.body.text.slice(0, 240)}`,
+        isDemo: Boolean(req.user.isDemo),
+        workspaceId: req.user.isDemo ? req.user.workspaceId : null,
+      });
+    }
+
+    await recordAuditLog({
+      userId: req.user._id,
+      action: 'task.comment',
+      result: { taskId: task._id, taskNumber: task.taskNumber, commentId: comment._id },
+      resultSummary: `Commented on Task #${task.taskNumber}`,
+      status: 'success',
+      isDemo: Boolean(req.user.isDemo),
+      workspaceId: req.user.isDemo ? req.user.workspaceId : null,
+    });
+
+    req.app.get('io')?.to(`workspace:${req.user.isDemo ? req.user.workspaceId : 'webintentos-company'}`).emit('task:commented', {
+      taskId: task._id,
+      commentId: comment._id,
+      text: comment.text,
+      userId: req.user._id,
+    });
+
+    const populated = await TaskComment.findById(comment._id).populate('userId', 'name email role');
+    res.status(201).json({ success: true, data: populated });
   })
 );
 

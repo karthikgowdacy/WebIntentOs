@@ -4,6 +4,7 @@ import { connectDB, disconnectDB } from './config/db.js';
 import { attachSocketServer } from './config/socket.js';
 import { createApp } from './app.js';
 import { seedDatabase } from './seed/seedData.js';
+import { normalizeProductionWorkspaceUsers } from './services/workspaceService.js';
 
 async function bootstrap() {
   if (env.nodeEnv === 'production') {
@@ -16,6 +17,7 @@ async function bootstrap() {
   }
 
   await connectDB();
+  await normalizeProductionWorkspaceUsers();
 
   // Seed automatically ONLY in isolated automated test-memory mode (NODE_ENV=test + USE_IN_MEMORY_DB=true)
   if (env.nodeEnv === 'test' && env.useInMemoryDb) {

@@ -11,6 +11,9 @@ import { recordAuditLog } from '../utils/auditLogger.js';
 import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { ensureDemoWorkspace, resetDemoWorkspace, getDemoWorkspaceId, DEMO_ROLES } from '../services/demoSeedService.js';
+import { ensureProductionWorkspace, ensureProductionMembership, PRODUCTION_WORKSPACE_ID } from '../services/workspaceService.js';
+import { WorkspaceMembership } from '../models/WorkspaceMembership.js';
+import { Notification } from '../models/Notification.js';
 
 const router = express.Router();
 
@@ -25,6 +28,8 @@ const registerSchema = z.object({
     .regex(/[0-9]/, 'Password must include at least one number'),
   jobTitle: z.string().trim().max(80).optional(),
   department: z.string().trim().max(80).optional(),
+  requestedRole: z.enum(['Member', 'Manager']).optional().default('Member'),
+  reason: z.string().trim().min(10).max(1000).optional(),
 });
 
 const loginSchema = z.object({
@@ -56,7 +61,7 @@ router.post(
   '/register',
   validateBody(registerSchema),
   asyncHandler(async (req, res) => {
-    const { name, email, password, jobTitle, department } = req.body;
+    const { name, email, password, jobTitle, department, requestedRole, reason } = req.body;
 
     const existing = await User.findOne({ email });
     if (existing) {
@@ -65,33 +70,57 @@ router.post(
 
     const passwordHash = await bcrypt.hash(password, 10);
 
+    await ensureProductionWorkspace();
     // Public self-registration is strictly scoped to 'Member' to prevent privilege escalation
     const user = await User.create({
       name,
       email,
       passwordHash,
       role: 'Member',
+      workspaceId: PRODUCTION_WORKSPACE_ID,
       jobTitle: jobTitle || 'Product Engineer',
       department: department || 'Engineering',
-      status: 'active',
+      status: 'pending',
     });
 
-    const token = signToken(user);
+    await WorkspaceMembership.create({
+      userId: user._id,
+      workspaceId: PRODUCTION_WORKSPACE_ID,
+      role: 'Member',
+      requestedRole,
+      status: 'pending',
+      requestedAt: new Date(),
+      reviewComment: reason || '',
+      isDemo: false,
+    });
+
+    const productionAdmins = await User.find({ role: 'Admin', status: 'active', isDemo: { $ne: true } }).select('_id');
+    if (productionAdmins.length) {
+      await Notification.insertMany(productionAdmins.map((admin) => ({
+        userId: admin._id,
+        type: 'role_request_submitted',
+        title: 'New membership request',
+        message: `${name} requested ${requestedRole} access.`,
+        isDemo: false,
+        workspaceId: PRODUCTION_WORKSPACE_ID,
+      })));
+    }
 
     await recordAuditLog({
       userId: user._id,
-      action: 'auth.register',
-      result: { email: user.email, role: user.role },
-      resultSummary: `Registered new Member account for ${user.email}`,
-      status: 'success',
+      action: 'membership.request',
+      result: { requestedRole, status: 'pending' },
+      resultSummary: `Submitted ${requestedRole} membership request for Admin approval`,
+      status: 'pending_approval',
+      metadata: { isDemo: false, workspaceId: PRODUCTION_WORKSPACE_ID },
+      isDemo: false,
+      workspaceId: PRODUCTION_WORKSPACE_ID,
     });
 
+    req.app.get('io')?.emit('membership:created', { userId: user._id, requestedRole });
     res.status(201).json({
       success: true,
-      data: {
-        token,
-        user: user.toJSON(),
-      },
+      data: { pendingApproval: true, requestedRole, user: user.toJSON() },
     });
   })
 );
@@ -245,6 +274,7 @@ router.get('/google/callback', asyncHandler(async (req, res) => {
 
   let user = await User.findOne({ googleId });
   let newlyRegistered = false;
+  let pendingRegistration = false;
 
   if (!user) {
     user = await User.findOne({ email });
@@ -260,6 +290,7 @@ router.get('/google/callback', asyncHandler(async (req, res) => {
       user.authProviders = Array.from(new Set([...(user.authProviders || []), 'google']));
       await user.save();
     } else {
+      await ensureProductionWorkspace();
       user = await User.create({
         name,
         email,
@@ -269,10 +300,45 @@ router.get('/google/callback', asyncHandler(async (req, res) => {
         authProviders: ['google'],
         jobTitle: 'Product Engineer',
         department: 'Engineering',
-        status: 'active',
+        status: 'pending',
+        workspaceId: PRODUCTION_WORKSPACE_ID,
       });
+      await WorkspaceMembership.create({
+        userId: user._id,
+        workspaceId: PRODUCTION_WORKSPACE_ID,
+        role: 'Member',
+        requestedRole: 'Member',
+        status: 'pending',
+        requestedAt: new Date(),
+        isDemo: false,
+      });
+      await Notification.create({
+        userId: user._id,
+        type: 'role_request_submitted',
+        title: 'Membership request submitted',
+        message: 'Your Member membership request is pending Admin approval.',
+        isDemo: false,
+        workspaceId: PRODUCTION_WORKSPACE_ID,
+      });
+      const productionAdmins = await User.find({ role: 'Admin', status: 'active', isDemo: { $ne: true } }).select('_id');
+      if (productionAdmins.length) {
+        await Notification.insertMany(productionAdmins.map((admin) => ({
+          userId: admin._id,
+          type: 'role_request_submitted',
+          title: 'New Google membership request',
+          message: `${name} requested Member access with Google.`,
+          isDemo: false,
+          workspaceId: PRODUCTION_WORKSPACE_ID,
+        })));
+      }
+      req.app.get('io')?.emit('membership:created', { userId: user._id, requestedRole: 'Member' });
       newlyRegistered = true;
+      pendingRegistration = true;
     }
+  }
+
+  if (pendingRegistration) {
+    return res.redirect(302, `${clientUrl}/auth?registration_pending=1`);
   }
 
   if (user.status !== 'active') {
